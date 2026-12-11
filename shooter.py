@@ -343,8 +343,10 @@ class RealTimeInput:
 
     def __init__(self, start_mouse_look: bool = True) -> None:
         self.win32_ok = os.name == "nt"
-        self.mouse_look = start_mouse_look and self.win32_ok
+        self.mouse_aim_pref = start_mouse_look and self.win32_ok
+        self.mouse_look = False
         self.sensitivity = 1.0
+        self.mouse_cell: Optional[Tuple[int, int]] = None
         self._u32 = ctypes.windll.user32 if self.win32_ok else None
         self._k32 = ctypes.windll.kernel32 if self.win32_ok else None
         self._h_in = self._k32.GetStdHandle(-10) if self._k32 else 0
@@ -355,6 +357,32 @@ class RealTimeInput:
         self._lbtn_was_down = False
         self._rbtn_was_down = False
         self._mbtn_was_down = False
+
+    def set_cursor_lock(self, locked: bool) -> None:
+        if not self._u32:
+            self.mouse_look = False
+            return
+        new_state = bool(locked and self.win32_ok)
+        if new_state != self.mouse_look:
+            self.mouse_look = new_state
+            self._was_locked = False
+
+    def get_menu_cell(self, cols: int, total_lines: int) -> Optional[Tuple[int, int]]:
+        """Return current (col, row) 0-based terminal cell under mouse cursor for menu hover/click."""
+        if self.mouse_cell is not None:
+            return self.mouse_cell
+        if not self._u32 or not self.is_focused():
+            return None
+        pt = POINT()
+        self._u32.GetCursorPos(ctypes.byref(pt))
+        rect = self._active_window_rect()
+        if rect is None or not (rect[0] <= pt.x <= rect[2] and rect[1] <= pt.y <= rect[3]):
+            return None
+        w_px = max(1, rect[2] - rect[0])
+        h_px = max(1, rect[3] - rect[1])
+        c = int((pt.x - rect[0]) / w_px * cols)
+        r = int((pt.y - rect[1]) / h_px * total_lines)
+        return (max(0, min(cols - 1, c)), max(0, min(total_lines - 1, r)))
 
     def is_focused(self) -> bool:
         if not self._u32:
@@ -471,6 +499,7 @@ class RealTimeInput:
                             rec = buf[i]
                             if rec.EventType == self.MOUSE_EVENT:
                                 me = rec.Event.MouseEvent
+                                self.mouse_cell = (int(me.dwMousePosition.X), int(me.dwMousePosition.Y))
                                 if me.dwEventFlags & self.MOUSE_WHEELED:
                                     # High word of dwButtonState is signed 16-bit wheel delta
                                     hi = (me.dwButtonState >> 16) & 0xFFFF
@@ -494,20 +523,28 @@ class RealTimeInput:
                                     events.append("fire_tap")
                                 elif vk == self.VK_UP:
                                     imp["pit"] += 1.0
+                                    events.append("nav_up")
                                 elif vk == self.VK_DOWN:
                                     imp["pit"] -= 1.0
+                                    events.append("nav_down")
                                 elif vk == self.VK_LEFT:
                                     imp["yaw"] -= 1.0
+                                    events.append("nav_left")
                                 elif vk == self.VK_RIGHT:
                                     imp["yaw"] += 1.0
+                                    events.append("nav_right")
                                 elif ch == "w":
                                     imp["fwd"] += 1.0
+                                    events.append("nav_up")
                                 elif ch == "s":
                                     imp["fwd"] -= 1.0
+                                    events.append("nav_down")
                                 elif ch == "a":
                                     imp["str"] -= 1.0
+                                    events.append("nav_left")
                                 elif ch == "d":
                                     imp["str"] += 1.0
+                                    events.append("nav_right")
                                 elif ch in ("q", "j"):
                                     imp["yaw"] -= 1.0
                                 elif ch in ("e", "l"):
@@ -530,12 +567,16 @@ class RealTimeInput:
                 ext = msvcrt.getch()
                 if ext == b"H":
                     imp["pit"] += 1.0
+                    events.append("nav_up")
                 elif ext == b"P":
                     imp["pit"] -= 1.0
+                    events.append("nav_down")
                 elif ext == b"K":
                     imp["yaw"] -= 1.0
+                    events.append("nav_left")
                 elif ext == b"M":
                     imp["yaw"] += 1.0
+                    events.append("nav_right")
             else:
                 ch = key.decode("latin1", errors="ignore").lower()
                 if ch == "\x1b":
@@ -545,6 +586,14 @@ class RealTimeInput:
                 elif ch in ("\r", " "):
                     imp["fire"] = 1.0
                     events.append("fire_tap")
+                elif ch == "w":
+                    events.append("nav_up")
+                elif ch == "s":
+                    events.append("nav_down")
+                elif ch == "a":
+                    events.append("nav_left")
+                elif ch == "d":
+                    events.append("nav_right")
                 else:
                     events.append(ch)
         return events, imp, wheel_steps
@@ -2169,12 +2218,20 @@ def encode_dense_ascii(rgb: np.ndarray) -> str:
 # ---------------------------------------------------------------------------
 # Game State & Wave Logic
 # ---------------------------------------------------------------------------
+DIFFICULTIES = [
+    ("Recruit", 0.72),
+    ("Operative", 1.00),
+    ("Elite Ape", 1.35),
+]
+
+
 class ShooterGame:
-    def __init__(self, wall_tex: np.ndarray, sprites_db: Dict[str, List[np.ndarray]], viewmodels: List[Tuple[np.ndarray, np.ndarray]]) -> None:
+    def __init__(self, wall_tex: np.ndarray, sprites_db: Dict[str, List[np.ndarray]], viewmodels: List[ViewmodelPack]) -> None:
         self.wall_tex = wall_tex
         self.sprites_db = sprites_db
         self.viewmodels = viewmodels
         self.rng = random.Random()
+        self.diff_idx = 1  # 0 = Recruit, 1 = Operative, 2 = Elite Ape
 
         self.wave = 1
         self.score = 0
@@ -2631,26 +2688,27 @@ class ShooterGame:
 
             # Attack when cooldown ready & clear LOS
             if los and en.fire_cd <= 0.0:
+                diff_mult = DIFFICULTIES[self.diff_idx][1]
                 en.muzzle_timer = 0.22
                 if en.kind == "monkey":
-                    en.fire_cd = max(0.65, 1.35 - self.wave * 0.05)
+                    en.fire_cd = max(0.55, (1.35 - self.wave * 0.05) / diff_mult)
                     p_spd = 6.2
                     self.projectiles.append(
-                        Projectile(en.x, en.y, 0.48, ux * p_spd, uy * p_spd, 0.0, 11, "proj_gold")
+                        Projectile(en.x, en.y, 0.48, ux * p_spd, uy * p_spd, 0.0, max(5, int(11 * diff_mult)), "proj_gold")
                     )
                 elif en.kind == "trooper":
-                    en.fire_cd = max(0.75, 1.55 - self.wave * 0.05)
+                    en.fire_cd = max(0.65, (1.55 - self.wave * 0.05) / diff_mult)
                     p_spd = 7.4
                     self.projectiles.append(
-                        Projectile(en.x, en.y, 0.52, ux * p_spd, uy * p_spd, 0.0, 14, "proj_red")
+                        Projectile(en.x, en.y, 0.52, ux * p_spd, uy * p_spd, 0.0, max(6, int(14 * diff_mult)), "proj_red")
                     )
                 else:  # Cyber-Ape Juggernaut Boss fires a 3-orb plasma fan!
-                    en.fire_cd = max(0.95, 1.80 - self.wave * 0.05)
+                    en.fire_cd = max(0.80, (1.80 - self.wave * 0.05) / diff_mult)
                     base_ang = math.atan2(uy, ux)
                     for off_a in (-0.18, 0.0, 0.18):
                         ca, sa = math.cos(base_ang + off_a), math.sin(base_ang + off_a)
                         self.projectiles.append(
-                            Projectile(en.x, en.y, 0.54, ca * 6.8, sa * 6.8, 0.0, 16, "proj_red")
+                            Projectile(en.x, en.y, 0.54, ca * 6.8, sa * 6.8, 0.0, max(8, int(16 * diff_mult)), "proj_red")
                         )
 
         # --- Enemy Projectiles ---
@@ -2717,6 +2775,175 @@ class ShooterGame:
 
 
 # ---------------------------------------------------------------------------
+# Floating TrueColor ANSI Menu Overlays (Title Screen, Pause Menu, Settings)
+# ---------------------------------------------------------------------------
+TITLE_LOGO = [
+    "╔╦╗╔═╗╔╗╔╦╔═╔═╗╦ ╦  ╔═╗╔╦╗╦═╗╦╦╔═╔═╗  ╔═╗╔╦╗",
+    "║║║║ ║║║║╠╩╗║╣ ╚╦╝  ╚═╗ ║ ╠╦╝║╠╩╗║╣    ╠╣ ║║",
+    "╩ ╩╚═╝╝╚╝╩ ╩╚═╝ ╩   ╚═╝ ╩ ╩╚═╩╩ ╩╚═╝  ╚═╝═╩╝",
+]
+
+
+def build_menu_overlay(
+    ui_state: str,
+    sel_idx: int,
+    cols: int,
+    rows: int,
+    game: ShooterGame,
+    inp: RealTimeInput,
+    hd_mgr: ConsoleHDManager,
+    mode_idx: int,
+    show_minimap: bool,
+) -> Tuple[str, List[Tuple[int, int, int, int]]]:
+    """
+    Build ANSI cursor-positioned overlay string + clickable 0-based hitboxes (idx, row, c0, c1).
+    Renders razor-sharp native Consolas UI boxes directly over the dimmed live 3D raycasted scene!
+    """
+    hitboxes: List[Tuple[int, int, int, int]] = []
+    out_cmds: List[str] = []
+
+    BG_PANEL = "\x1b[48;2;16;22;34m"
+    BG_HDR = "\x1b[48;2;28;38;58m"
+    BG_SEL = "\x1b[48;2;235;175;28m"
+    FG_BORDER = "\x1b[38;2;90;185;235m"
+    FG_GOLD = "\x1b[1;38;2;255;215;55m"
+    FG_CYAN = "\x1b[1;38;2;95;235;255m"
+    FG_TEXT = "\x1b[38;2;215;225;240m"
+    FG_DIM = "\x1b[38;2;130;145;168m"
+    FG_DARK = "\x1b[1;38;2;14;18;26m"
+
+    def put(r0: int, c0: int, text: str) -> None:
+        if 0 <= r0 < rows and c0 >= 0:
+            out_cmds.append(f"\x1b[{r0 + 1};{c0 + 1}H{text}{RESET}")
+
+    if ui_state == "TITLE":
+        items = [
+            "▶   P L A Y   M I S S I O N",
+            "⚙   S E T T I N G S",
+            "✖   Q U I T   T O   C M D",
+        ]
+        box_w = min(cols - 4, 48)
+        box_h = 11
+        show_logo = rows >= 22 and cols >= 52
+        total_h = box_h + (5 if show_logo else 0)
+        top_r = max(1, (rows - total_h) // 2)
+        left_c = max(1, (cols - box_w) // 2)
+
+        if show_logo:
+            logo_c = max(1, (cols - 44) // 2)
+            for li, lline in enumerate(TITLE_LOGO):
+                put(top_r + li, logo_c, f"\x1b[1;38;2;255;{220 - li * 32};45;48;2;14;18;28m {lline} ")
+            sub = "T A C T I C A L   3 D   C M D   S H O O T E R"
+            put(top_r + 3, max(1, (cols - len(sub) - 2) // 2), f"{BG_PANEL}{FG_CYAN} {sub} ")
+            top_r += 5
+
+        inner = box_w - 2
+        put(top_r, left_c, f"{BG_PANEL}{FG_BORDER}╔{'═' * inner}╗")
+        hdr = "MAIN TERMINAL // SELECT OPERATION"
+        put(top_r + 1, left_c, f"{BG_HDR}{FG_BORDER}║{FG_GOLD}{hdr.center(inner)}{FG_BORDER}║")
+        put(top_r + 2, left_c, f"{BG_PANEL}{FG_BORDER}╠{'═' * inner}╣")
+        put(top_r + 3, left_c, f"{BG_PANEL}{FG_BORDER}║{' ' * inner}║")
+
+        for idx, label in enumerate(items):
+            r_it = top_r + 4 + idx * 2
+            is_sel = idx == sel_idx
+            btn_txt = f" {label} ".center(inner - 4)
+            if is_sel:
+                row_s = f"{BG_PANEL}{FG_BORDER}║  {BG_SEL}{FG_DARK}{btn_txt}{BG_PANEL}{FG_BORDER}  ║"
+            else:
+                row_s = f"{BG_PANEL}{FG_BORDER}║  {BG_HDR}{FG_TEXT}{btn_txt}{BG_PANEL}{FG_BORDER}  ║"
+            put(r_it, left_c, row_s)
+            hitboxes.append((idx, r_it, left_c + 2, left_c + box_w - 3))
+            if idx < len(items) - 1:
+                put(r_it + 1, left_c, f"{BG_PANEL}{FG_BORDER}║{' ' * inner}║")
+
+        hint = "[W/S or Mouse] Select   [Enter / Click] Confirm"
+        put(top_r + 9, left_c, f"{BG_PANEL}{FG_BORDER}║{FG_DIM}{hint[:inner].center(inner)}{FG_BORDER}║")
+        put(top_r + 10, left_c, f"{BG_PANEL}{FG_BORDER}╚{'═' * inner}╝")
+
+    elif ui_state == "PAUSED":
+        items = [
+            "▶   R E S U M E   C O M B A T",
+            "⚙   S E T T I N G S",
+            "↻   R E S T A R T   W A V E  1",
+            "⌂   T I T L E   S C R E E N",
+            "✖   Q U I T   T O   C M D",
+        ]
+        box_w = min(cols - 4, 48)
+        inner = box_w - 2
+        box_h = 6 + len(items) * 2
+        top_r = max(1, (rows - box_h) // 2)
+        left_c = max(1, (cols - box_w) // 2)
+
+        put(top_r, left_c, f"{BG_PANEL}{FG_BORDER}╔{'═' * inner}╗")
+        hdr = f"OPERATION PAUSED  //  WAVE {game.wave}  (SCORE: {game.score})"
+        put(top_r + 1, left_c, f"{BG_HDR}{FG_BORDER}║{FG_GOLD}{hdr[:inner].center(inner)}{FG_BORDER}║")
+        put(top_r + 2, left_c, f"{BG_PANEL}{FG_BORDER}╠{'═' * inner}╣")
+        put(top_r + 3, left_c, f"{BG_PANEL}{FG_BORDER}║{' ' * inner}║")
+
+        for idx, label in enumerate(items):
+            r_it = top_r + 4 + idx * 2
+            is_sel = idx == sel_idx
+            btn_txt = f" {label} ".center(inner - 4)
+            if is_sel:
+                row_s = f"{BG_PANEL}{FG_BORDER}║  {BG_SEL}{FG_DARK}{btn_txt}{BG_PANEL}{FG_BORDER}  ║"
+            else:
+                row_s = f"{BG_PANEL}{FG_BORDER}║  {BG_HDR}{FG_TEXT}{btn_txt}{BG_PANEL}{FG_BORDER}  ║"
+            put(r_it, left_c, row_s)
+            hitboxes.append((idx, r_it, left_c + 2, left_c + box_w - 3))
+            put(r_it + 1, left_c, f"{BG_PANEL}{FG_BORDER}║{' ' * inner}║")
+
+        hint = "[Esc / P] Resume   [W/S/Mouse] Select   [Enter/Click] OK"
+        put(top_r + box_h - 2, left_c, f"{BG_PANEL}{FG_BORDER}║{FG_DIM}{hint[:inner].center(inner)}{FG_BORDER}║")
+        put(top_r + box_h - 1, left_c, f"{BG_PANEL}{FG_BORDER}╚{'═' * inner}╝")
+
+    elif ui_state == "SETTINGS":
+        sens_bars = int(round((inp.sensitivity - 0.25) / 2.75 * 10))
+        sens_bar_s = "█" * max(1, min(10, sens_bars)) + "░" * max(0, 10 - max(1, min(10, sens_bars)))
+        rows_cfg = [
+            ("Mouse Aiming", f"◄  {'ON' if inp.mouse_aim_pref else 'OFF':^5}  ►"),
+            ("Mouse Sensitivity", f"◄ {sens_bar_s} {inp.sensitivity:4.2f}x ►"),
+            ("Combat Difficulty", f"◄ {DIFFICULTIES[game.diff_idx][0]:^11} ►"),
+            ("3D Render Mode", f"◄ {RENDER_MODES[mode_idx]:^18} ►"),
+            ("CMD Pixel Font", f"◄ {hd_mgr.label:^18} ►"),
+            ("Tactical Radar", f"◄  {'ON' if show_minimap else 'OFF':^5}  ►"),
+            ("◄   B A C K", ""),
+        ]
+        box_w = min(cols - 4, 56)
+        inner = box_w - 2
+        box_h = 6 + len(rows_cfg) * 2
+        top_r = max(1, (rows - box_h) // 2)
+        left_c = max(1, (cols - box_w) // 2)
+
+        put(top_r, left_c, f"{BG_PANEL}{FG_BORDER}╔{'═' * inner}╗")
+        put(top_r + 1, left_c, f"{BG_HDR}{FG_BORDER}║{FG_GOLD}{'TACTICAL SETTINGS & GRAPHICS'.center(inner)}{FG_BORDER}║")
+        put(top_r + 2, left_c, f"{BG_PANEL}{FG_BORDER}╠{'═' * inner}╣")
+        put(top_r + 3, left_c, f"{BG_PANEL}{FG_BORDER}║{' ' * inner}║")
+
+        for idx, (k_lbl, v_lbl) in enumerate(rows_cfg):
+            r_it = top_r + 4 + idx * 2
+            is_sel = idx == sel_idx
+            if v_lbl:
+                line_core = f" {k_lbl:<19} {v_lbl:>26} "
+            else:
+                line_core = f" {k_lbl} ".center(inner - 4)
+            line_core = line_core[: inner - 4].ljust(inner - 4)
+            if is_sel:
+                row_s = f"{BG_PANEL}{FG_BORDER}║  {BG_SEL}{FG_DARK}{line_core}{BG_PANEL}{FG_BORDER}  ║"
+            else:
+                row_s = f"{BG_PANEL}{FG_BORDER}║  {BG_HDR}{FG_TEXT}{line_core}{BG_PANEL}{FG_BORDER}  ║"
+            put(r_it, left_c, row_s)
+            hitboxes.append((idx, r_it, left_c + 2, left_c + box_w - 3))
+            put(r_it + 1, left_c, f"{BG_PANEL}{FG_BORDER}║{' ' * inner}║")
+
+        hint = "[A/D or Left/Right or Click] Adjust   [Esc] Back"
+        put(top_r + box_h - 2, left_c, f"{BG_PANEL}{FG_BORDER}║{FG_DIM}{hint[:inner].center(inner)}{FG_BORDER}║")
+        put(top_r + box_h - 1, left_c, f"{BG_PANEL}{FG_BORDER}╚{'═' * inner}╝")
+
+    return "".join(out_cmds), hitboxes
+
+
+# ---------------------------------------------------------------------------
 # Main Loop
 # ---------------------------------------------------------------------------
 def main() -> None:
@@ -2731,7 +2958,7 @@ def main() -> None:
     elif "--hd" in args:
         hd_mgr.set_conhost_preset(1)
 
-    sys.stdout.write("\x1b[?25l\x1b[2J\x1b[HBaking 3D Monkey Guerillas, Weapons & Tactical Arenas...")
+    sys.stdout.write("\x1b[?25l\x1b[2J\x1b[HBaking 3D Monkey Guerillas, Weapons, Reload Animations & Arenas...")
     sys.stdout.flush()
 
     wall_tex = build_wall_textures()
@@ -2742,7 +2969,16 @@ def main() -> None:
 
     mode_idx = 2 if os.environ.get("WT_SESSION") else 0
     show_minimap = True
-    paused = False
+
+    # UI States: "TITLE" (Title Screen), "PLAYING", "PAUSED" (Pause Menu), "SETTINGS"
+    ui_state = "PLAYING" if "--play" in args else "TITLE"
+    settings_return = "TITLE"
+    menu_sel = 0
+    menu_hitboxes: List[Tuple[int, int, int, int]] = []
+    last_hover_cell: Optional[Tuple[int, int]] = None
+    title_cam_t = 0.0
+
+    inp.set_cursor_lock(ui_state == "PLAYING" and inp.mouse_aim_pref)
 
     if "--headless-test" in args:
         rgb = render_3d_viewport(
@@ -2775,9 +3011,15 @@ def main() -> None:
             True,
         )
         _ = encode_dual_axis_2x2(rgb)
+        _ = build_menu_overlay("TITLE", 0, 100, 34, game, inp, hd_mgr, 0, True)
+        _ = build_menu_overlay("PAUSED", 0, 100, 34, game, inp, hd_mgr, 0, True)
+        _ = build_menu_overlay("SETTINGS", 0, 100, 34, game, inp, hd_mgr, 0, True)
         game.fire_weapon()
+        game.start_reload()
         game.update(0.05, 1.0, 0.5, False)
-        sys.stdout.write(f"{RESET}\x1b[?25hHeadless 3D Shooter test OK! Enemies: {len(game.enemies)}\n")
+        sys.stdout.write(
+            f"{RESET}\x1b[?25hHeadless 3D Shooter test OK! Enemies: {len(game.enemies)} | Reload frames: {len(game.viewmodels[1][2])}\n"
+        )
         return
 
     sys.stdout.write("\x1b[2J\x1b[H")
@@ -2787,6 +3029,34 @@ def main() -> None:
     last_time = time.perf_counter()
     fps_smooth = 45.0
 
+    def enter_state(new_state: str) -> None:
+        nonlocal ui_state, menu_sel
+        ui_state = new_state
+        menu_sel = 0
+        inp.set_cursor_lock(ui_state == "PLAYING" and inp.mouse_aim_pref)
+
+    def adjust_setting(idx: int, step: int) -> bool:
+        """Adjust setting row `idx` by `step` (-1 or +1). Returns True if leaving Settings."""
+        nonlocal mode_idx, show_minimap
+        if idx == 0:
+            inp.mouse_aim_pref = not inp.mouse_aim_pref
+        elif idx == 1:
+            inp.sensitivity = max(0.25, min(3.00, round(inp.sensitivity + 0.15 * step, 2)))
+        elif idx == 2:
+            game.diff_idx = (game.diff_idx + step) % len(DIFFICULTIES)
+        elif idx == 3:
+            mode_idx = (mode_idx + step) % len(RENDER_MODES)
+            sys.stdout.write("\x1b[2J")
+        elif idx == 4:
+            hd_mgr.cycle()
+            sys.stdout.write("\x1b[2J")
+        elif idx == 5:
+            show_minimap = not show_minimap
+        elif idx == 6:
+            enter_state(settings_return)
+            return True
+        return False
+
     try:
         while True:
             now = time.perf_counter()
@@ -2794,117 +3064,6 @@ def main() -> None:
             last_time = now
             fps_smooth = fps_smooth * 0.88 + (1.0 / dt) * 0.12
 
-            events, imp, wheel_steps = inp.drain_events()
-            fire_tap = False
-
-            if wheel_steps != 0 and not paused:
-                nxt_w = (game.wpn_idx + (1 if wheel_steps > 0 else -1)) % len(WEAPONS_DEF)
-                game.switch_weapon(nxt_w)
-
-            for ev in events:
-                if ev in ("esc", "x"):
-                    return
-                elif ev == "tab":
-                    on = inp.toggle_mouse_look()
-                    game.set_toast(
-                        f"[Tab] Mouse Lock: {'CAPTURED (360° Aim + Click Fire)' if on else 'RELEASED (Cursor Free)'}",
-                        2.8,
-                    )
-                elif ev in ("[", "-"):
-                    inp.sensitivity = max(0.25, round(inp.sensitivity - 0.15, 2))
-                    game.set_toast(f"Mouse Sensitivity: {inp.sensitivity:.2f}x", 1.6)
-                elif ev in ("]", "=", "+"):
-                    inp.sensitivity = min(3.00, round(inp.sensitivity + 0.15, 2))
-                    game.set_toast(f"Mouse Sensitivity: {inp.sensitivity:.2f}x", 1.6)
-                elif ev == "fire_tap":
-                    fire_tap = True
-                elif ev in ("1", "2", "3", "4"):
-                    game.switch_weapon(int(ev) - 1)
-                elif ev == "r":
-                    game.start_reload()
-                elif ev == "z":
-                    game.scoped = not game.scoped
-                    game.set_toast(f"[Z] Optical Zoom Scope: {'2.4x ON' if game.scoped else 'OFF'}", 1.5)
-                elif ev == "m":
-                    mode_idx = (mode_idx + 1) % len(RENDER_MODES)
-                    sys.stdout.write("\x1b[2J")
-                    game.set_toast(f"[M] Render Mode: {RENDER_MODES[mode_idx]}", 2.2)
-                elif ev == "f":
-                    msg = hd_mgr.cycle()
-                    sys.stdout.write("\x1b[2J")
-                    game.set_toast(msg, 3.2)
-                elif ev == "o":
-                    if launch_dedicated_conhost_hd():
-                        game.set_toast("[O] Launched dedicated Ultra-HD cmd.exe window!", 3.0)
-                elif ev == "g":
-                    show_minimap = not show_minimap
-                    game.set_toast(f"[G] Tactical Radar: {'ON' if show_minimap else 'OFF'}", 1.6)
-                elif ev == "p":
-                    paused = not paused
-                    if paused and inp.mouse_look:
-                        inp.toggle_mouse_look()
-                    game.set_toast("PAUSED — Press [P] to Resume" if paused else "RESUMED!", 2.5)
-                elif ev == "n":
-                    paused = False
-                    game.restart()
-
-            # Combine smooth Win32 held-key state (when focused) + msvcrt fallback impulses
-            focused = inp.is_focused()
-            move_fwd = 0.0
-            move_str = 0.0
-            turn_yaw = 0.0
-            turn_pit = 0.0
-            sprint = False
-            fire_held = False
-
-            if focused:
-                if inp.vk_down(ord("W")):
-                    move_fwd += 1.0
-                if inp.vk_down(ord("S")):
-                    move_fwd -= 1.0
-                if inp.vk_down(ord("A")):
-                    move_str -= 1.0
-                if inp.vk_down(ord("D")):
-                    move_str += 1.0
-                if inp.vk_down(inp.VK_LEFT) or inp.vk_down(ord("Q")) or inp.vk_down(ord("J")):
-                    turn_yaw -= 1.0
-                if inp.vk_down(inp.VK_RIGHT) or inp.vk_down(ord("E")) or inp.vk_down(ord("L")):
-                    turn_yaw += 1.0
-                if inp.vk_down(inp.VK_UP) or inp.vk_down(ord("I")):
-                    turn_pit += 1.0
-                if inp.vk_down(inp.VK_DOWN) or inp.vk_down(ord("K")):
-                    turn_pit -= 1.0
-                sprint = inp.vk_down(inp.VK_SHIFT)
-                fire_held = inp.vk_down(inp.VK_SPACE) or inp.vk_down(inp.VK_RETURN)
-            else:
-                move_fwd = imp["fwd"] * 2.5
-                move_str = imp["str"] * 2.5
-                turn_yaw = imp["yaw"] * 2.2
-                turn_pit = imp["pit"] * 1.8
-
-            m_dyaw, m_dpit, lmb_down, lmb_click, rmb_click, mmb_click = inp.poll_mouse()
-            if rmb_click and not paused:
-                game.scoped = not game.scoped
-                game.set_toast(f"[R-Click] Optical Scope: {'2.4x ON' if game.scoped else 'OFF'}", 1.4)
-            if mmb_click and not paused:
-                game.start_reload()
-
-            if not paused:
-                aim_sens = 0.45 if game.scoped else 1.0
-                game.yaw = (game.yaw + (turn_yaw * 2.25 * dt + m_dyaw) * aim_sens) % (2.0 * math.pi)
-                game.pitch = max(-0.58, min(0.58, game.pitch + (turn_pit * 1.45 * dt + m_dpit) * aim_sens))
-
-                wdef = WEAPONS_DEF[game.wpn_idx]
-                if wdef.auto:
-                    if fire_held or lmb_down or lmb_click or fire_tap:
-                        game.fire_weapon()
-                else:
-                    if lmb_click or fire_tap or fire_held or lmb_down:
-                        game.fire_weapon()
-
-                game.update(dt, move_fwd, move_str, sprint)
-
-            # --- Render Frame ---
             term = shutil.get_terminal_size((120, 38))
             cols = max(48, term.columns - 1)
             rows = max(18, term.lines - 3)
@@ -2913,6 +3072,202 @@ def main() -> None:
                 sys.stdout.write("\x1b[2J")
                 last_size = (cols, rows)
 
+            events, imp, wheel_steps = inp.drain_events()
+            m_dyaw, m_dpit, lmb_down, lmb_click, rmb_click, mmb_click = inp.poll_mouse()
+
+            # ===============================================================
+            # MENU STATES: TITLE SCREEN, PAUSE MENU & SETTINGS
+            # ===============================================================
+            if ui_state != "PLAYING":
+                inp.set_cursor_lock(False)
+                n_items = 3 if ui_state == "TITLE" else (5 if ui_state == "PAUSED" else 7)
+
+                if wheel_steps != 0:
+                    menu_sel = (menu_sel + (1 if wheel_steps > 0 else -1)) % n_items
+
+                # Mouse Hover & Left-Click Hit-Testing on Menu Buttons
+                m_cell = inp.get_menu_cell(cols, rows + 3)
+                hovered_box: Optional[Tuple[int, int, int, int]] = None
+                if m_cell is not None:
+                    mc, mr = m_cell
+                    for hb in menu_hitboxes:
+                        if hb[1] == mr and hb[2] <= mc <= hb[3]:
+                            hovered_box = hb
+                            if m_cell != last_hover_cell:
+                                menu_sel = hb[0]
+                            break
+                    last_hover_cell = m_cell
+
+                activate_sel = False
+                if lmb_click and hovered_box is not None:
+                    menu_sel = hovered_box[0]
+                    if ui_state == "SETTINGS" and menu_sel < 6 and m_cell is not None:
+                        mid_c = (hovered_box[2] + hovered_box[3]) // 2
+                        adjust_setting(menu_sel, -1 if m_cell[0] < mid_c else 1)
+                    else:
+                        activate_sel = True
+
+                for ev in events:
+                    if ev == "nav_up":
+                        menu_sel = (menu_sel - 1) % n_items
+                    elif ev == "nav_down":
+                        menu_sel = (menu_sel + 1) % n_items
+                    elif ev == "nav_left" and ui_state == "SETTINGS":
+                        adjust_setting(menu_sel, -1)
+                    elif ev == "nav_right" and ui_state == "SETTINGS":
+                        adjust_setting(menu_sel, 1)
+                    elif ev == "fire_tap":
+                        activate_sel = True
+                    elif ev == "esc":
+                        if ui_state == "SETTINGS":
+                            enter_state(settings_return)
+                        elif ui_state == "PAUSED":
+                            enter_state("PLAYING")
+                        elif ui_state == "TITLE":
+                            return
+                    elif ev == "p" and ui_state == "PAUSED":
+                        enter_state("PLAYING")
+
+                if activate_sel:
+                    if ui_state == "TITLE":
+                        if menu_sel == 0:  # PLAY
+                            game.restart()
+                            enter_state("PLAYING")
+                        elif menu_sel == 1:  # SETTINGS
+                            settings_return = "TITLE"
+                            enter_state("SETTINGS")
+                        elif menu_sel == 2:  # QUIT
+                            return
+                    elif ui_state == "PAUSED":
+                        if menu_sel == 0:  # RESUME
+                            enter_state("PLAYING")
+                        elif menu_sel == 1:  # SETTINGS
+                            settings_return = "PAUSED"
+                            enter_state("SETTINGS")
+                        elif menu_sel == 2:  # RESTART
+                            game.restart()
+                            enter_state("PLAYING")
+                        elif menu_sel == 3:  # TITLE SCREEN
+                            enter_state("TITLE")
+                        elif menu_sel == 4:  # QUIT
+                            return
+                    elif ui_state == "SETTINGS":
+                        adjust_setting(menu_sel, 1)
+
+                if ui_state == "TITLE":
+                    title_cam_t += dt
+
+            # ===============================================================
+            # ACTIVE GAMEPLAY STATE
+            # ===============================================================
+            else:
+                fire_tap = False
+                if wheel_steps != 0:
+                    nxt_w = (game.wpn_idx + (1 if wheel_steps > 0 else -1)) % len(WEAPONS_DEF)
+                    game.switch_weapon(nxt_w)
+
+                for ev in events:
+                    if ev in ("esc", "p"):
+                        enter_state("PAUSED")
+                        break
+                    elif ev == "x":
+                        return
+                    elif ev == "tab":
+                        on = inp.toggle_mouse_look()
+                        inp.mouse_aim_pref = on
+                        game.set_toast(
+                            f"[Tab] Mouse Lock: {'CAPTURED (360° Aim + Click Fire)' if on else 'RELEASED (Cursor Free)'}",
+                            2.8,
+                        )
+                    elif ev in ("[", "-"):
+                        inp.sensitivity = max(0.25, round(inp.sensitivity - 0.15, 2))
+                        game.set_toast(f"Mouse Sensitivity: {inp.sensitivity:.2f}x", 1.6)
+                    elif ev in ("]", "=", "+"):
+                        inp.sensitivity = min(3.00, round(inp.sensitivity + 0.15, 2))
+                        game.set_toast(f"Mouse Sensitivity: {inp.sensitivity:.2f}x", 1.6)
+                    elif ev == "fire_tap":
+                        fire_tap = True
+                    elif ev in ("1", "2", "3", "4"):
+                        game.switch_weapon(int(ev) - 1)
+                    elif ev == "r":
+                        game.start_reload()
+                    elif ev == "z":
+                        game.scoped = not game.scoped
+                        game.set_toast(f"[Z] Optical Zoom Scope: {'2.4x ON' if game.scoped else 'OFF'}", 1.5)
+                    elif ev == "m":
+                        mode_idx = (mode_idx + 1) % len(RENDER_MODES)
+                        sys.stdout.write("\x1b[2J")
+                        game.set_toast(f"[M] Render Mode: {RENDER_MODES[mode_idx]}", 2.2)
+                    elif ev == "f":
+                        msg = hd_mgr.cycle()
+                        sys.stdout.write("\x1b[2J")
+                        game.set_toast(msg, 3.2)
+                    elif ev == "o":
+                        if launch_dedicated_conhost_hd():
+                            game.set_toast("[O] Launched dedicated Ultra-HD cmd.exe window!", 3.0)
+                    elif ev == "g":
+                        show_minimap = not show_minimap
+                        game.set_toast(f"[G] Tactical Radar: {'ON' if show_minimap else 'OFF'}", 1.6)
+                    elif ev == "n":
+                        game.restart()
+
+                if ui_state == "PLAYING":
+                    focused = inp.is_focused()
+                    move_fwd = 0.0
+                    move_str = 0.0
+                    turn_yaw = 0.0
+                    turn_pit = 0.0
+                    sprint = False
+                    fire_held = False
+
+                    if focused:
+                        if inp.vk_down(ord("W")):
+                            move_fwd += 1.0
+                        if inp.vk_down(ord("S")):
+                            move_fwd -= 1.0
+                        if inp.vk_down(ord("A")):
+                            move_str -= 1.0
+                        if inp.vk_down(ord("D")):
+                            move_str += 1.0
+                        if inp.vk_down(inp.VK_LEFT) or inp.vk_down(ord("Q")) or inp.vk_down(ord("J")):
+                            turn_yaw -= 1.0
+                        if inp.vk_down(inp.VK_RIGHT) or inp.vk_down(ord("E")) or inp.vk_down(ord("L")):
+                            turn_yaw += 1.0
+                        if inp.vk_down(inp.VK_UP) or inp.vk_down(ord("I")):
+                            turn_pit += 1.0
+                        if inp.vk_down(inp.VK_DOWN) or inp.vk_down(ord("K")):
+                            turn_pit -= 1.0
+                        sprint = inp.vk_down(inp.VK_SHIFT)
+                        fire_held = inp.vk_down(inp.VK_SPACE) or inp.vk_down(inp.VK_RETURN)
+                    else:
+                        move_fwd = imp["fwd"] * 2.5
+                        move_str = imp["str"] * 2.5
+                        turn_yaw = imp["yaw"] * 2.2
+                        turn_pit = imp["pit"] * 1.8
+
+                    if rmb_click:
+                        game.scoped = not game.scoped
+                        game.set_toast(f"[R-Click] Optical Scope: {'2.4x ON' if game.scoped else 'OFF'}", 1.4)
+                    if mmb_click:
+                        game.start_reload()
+
+                    aim_sens = 0.45 if game.scoped else 1.0
+                    game.yaw = (game.yaw + (turn_yaw * 2.25 * dt + m_dyaw) * aim_sens) % (2.0 * math.pi)
+                    game.pitch = max(-0.58, min(0.58, game.pitch + (turn_pit * 1.45 * dt + m_dpit) * aim_sens))
+
+                    wdef = WEAPONS_DEF[game.wpn_idx]
+                    if wdef.auto:
+                        if fire_held or lmb_down or lmb_click or fire_tap:
+                            game.fire_weapon()
+                    else:
+                        if lmb_click or fire_tap or fire_held or lmb_down:
+                            game.fire_weapon()
+
+                    game.update(dt, move_fwd, move_str, sprint)
+
+            # ===============================================================
+            # RENDER 3D VIEWPORT + 5-STAGE RELOAD ANIMATION + UI OVERLAYS
+            # ===============================================================
             if mode_idx == 0:
                 sub_w, sub_h, x_aspect = cols * 2, rows * 2, 2.0
             elif mode_idx == 1:
@@ -2922,28 +3277,60 @@ def main() -> None:
             else:
                 sub_w, sub_h, x_aspect = cols, rows, 2.0
 
-            fov_scale = 0.28 if game.scoped else 0.68
-            pz_bob = 0.52 + 0.024 * math.sin(game.walk_phase)
+            in_title_bg = ui_state == "TITLE" or (ui_state == "SETTINGS" and settings_return == "TITLE")
+            if in_title_bg:
+                cam_px = 2.4 + 0.65 * math.cos(title_cam_t * 0.45)
+                cam_py = 2.4 + 0.55 * math.sin(title_cam_t * 0.45)
+                cam_pz = 0.55 + 0.03 * math.sin(title_cam_t * 1.1)
+                cam_yaw = 0.75 + 0.48 * math.sin(title_cam_t * 0.32)
+                cam_pit = 0.04 * math.cos(title_cam_t * 0.5)
+                vm_to_draw = None
+                bob_px_x, bob_px_y = 0, 0
+            else:
+                cam_px, cam_py = game.px, game.py
+                cam_pz = 0.52 + 0.024 * math.sin(game.walk_phase)
+                cam_yaw, cam_pit = game.yaw, game.pitch
 
-            vm_idle, vm_fire = game.viewmodels[game.wpn_idx]
-            vm_img = vm_fire if game.muzzle_timer > 0.0 else vm_idle
-            bob_px_x = int(math.cos(game.walk_phase * 0.5) * sub_w * 0.015)
-            bob_px_y = int(abs(math.sin(game.walk_phase)) * sub_h * 0.025 + game.recoil * sub_h * 0.08)
-            if game.reload_timer > 0.0:
-                bob_px_y += int(sub_h * 0.22)
+                vm_idle, vm_fire, vm_reloads = game.viewmodels[game.wpn_idx]
+                bob_px_x = int(math.cos(game.walk_phase * 0.5) * sub_w * 0.015)
+                bob_px_y = int(abs(math.sin(game.walk_phase)) * sub_h * 0.025 + game.recoil * sub_h * 0.08)
+
+                if game.reload_timer > 0.0:
+                    wdef_r = WEAPONS_DEF[game.wpn_idx]
+                    r_prog = max(0.0, min(0.999, 1.0 - game.reload_timer / max(0.01, wdef_r.reload_time)))
+                    n_rf = len(vm_reloads)
+                    rf_idx = min(n_rf - 1, int(r_prog * n_rf))
+                    loc_t = (r_prog * n_rf) - rf_idx
+                    vm_to_draw = vm_reloads[rf_idx]
+                    # Smooth kinematic accents synced with each 3D reload keyframe!
+                    if rf_idx == 0:  # Tilt & grab mag
+                        bob_px_y += int((1.0 - loc_t) * sub_h * 0.03)
+                    elif rf_idx == 1:  # Pull empty mag out
+                        bob_px_y += int(math.sin(loc_t * math.pi) * sub_h * 0.05)
+                    elif rf_idx == 2:  # Align fresh mag
+                        bob_px_y += int((1.0 - loc_t) * sub_h * 0.035)
+                    elif rf_idx == 3:  # Sharp upward mag-slap jolt!
+                        bob_px_y -= int(math.sin(loc_t * math.pi) * sub_h * 0.045)
+                    else:  # Rack slide / bolt / pump back & snap to ready!
+                        bob_px_x += int(math.sin(loc_t * math.pi) * sub_w * 0.024)
+                        bob_px_y += int(math.sin(loc_t * math.pi) * sub_h * 0.028)
+                else:
+                    vm_to_draw = vm_fire if game.muzzle_timer > 0.0 else vm_idle
+
+            fov_scale = 0.28 if (game.scoped and not in_title_bg) else 0.68
 
             rgb = render_3d_viewport(
                 grid=game.grid,
                 wall_tex=game.wall_tex,
                 floor_tint=game.floor_tint,
                 ceil_tint=game.ceil_tint,
-                px=game.px,
-                py=game.py,
-                pz=pz_bob,
-                yaw=game.yaw,
-                pitch=game.pitch,
+                px=cam_px,
+                py=cam_py,
+                pz=cam_pz,
+                yaw=cam_yaw,
+                pitch=cam_pit,
                 fov_scale=fov_scale,
-                muzzle_light=1.0 if game.muzzle_timer > 0.0 else 0.0,
+                muzzle_light=1.0 if (game.muzzle_timer > 0.0 and not in_title_bg) else 0.0,
                 sub_w=sub_w,
                 sub_h=sub_h,
                 x_aspect=x_aspect,
@@ -2952,15 +3339,19 @@ def main() -> None:
                 projectiles=game.projectiles,
                 particles=game.particles,
                 sprites_db=game.sprites_db,
-                viewmodel_rgba=vm_img,
+                viewmodel_rgba=vm_to_draw,
                 vm_offset=(bob_px_x, bob_px_y),
-                scoped=game.scoped,
-                hitmarker_timer=game.hitmarker_timer,
+                scoped=(game.scoped and not in_title_bg),
+                hitmarker_timer=0.0 if in_title_bg else game.hitmarker_timer,
                 hitmarker_crit=game.hitmarker_crit,
-                hurt_flash=game.hurt_flash,
-                bonus_flash=game.bonus_flash,
-                show_minimap=show_minimap,
+                hurt_flash=0.0 if in_title_bg else game.hurt_flash,
+                bonus_flash=0.0 if in_title_bg else game.bonus_flash,
+                show_minimap=(show_minimap and ui_state == "PLAYING"),
             )
+
+            # Dim live 3D background smoothly when Title / Pause / Settings menu is open
+            if ui_state != "PLAYING":
+                rgb = ((rgb.astype(np.uint16) * 40) // 100).astype(np.uint8)
 
             if mode_idx == 0:
                 frame_str = encode_dual_axis_2x2(rgb)
@@ -2971,7 +3362,7 @@ def main() -> None:
             else:
                 frame_str = encode_dense_ascii(rgb)
 
-            if now < game.toast_until and game.toast_msg:
+            if ui_state == "PLAYING" and now < game.toast_until and game.toast_msg:
                 banner_txt = f" >> {game.toast_msg} "
                 bg_c = "120;18;18" if game.game_over else "24;32;48"
                 banner_ansi = f"\x1b[1;38;2;255;230;85;48;2;{bg_c}m{banner_txt[:cols]}\x1b[0m"
@@ -2992,19 +3383,51 @@ def main() -> None:
             )
             ml_tag = "\x1b[38;5;51m[MOUSE:LOCKED]" if inp.mouse_look else "\x1b[38;5;214m[MOUSE:FREE]"
 
-            hud1 = (
-                f" {hp_col}HP {hp_bars} {game.hp:3d}\x1b[0m \x1b[38;5;75mARM:{game.armor:3d}\x1b[0m | "
-                f"\x1b[1;38;5;220m[{game.wpn_idx + 1}] {wdef.short}\x1b[0m {ammo_state}\x1b[0m | "
-                f"\x1b[1;38;5;208mWAVE {game.wave}\x1b[0m \x1b[38;5;196mHostiles:{alive_e:2d}\x1b[0m | "
-                f"\x1b[38;5;118mSCORE:{game.score:5d}\x1b[0m (HS:{game.headshots}) | "
-                f"\x1b[38;5;244m{sub_w}x{sub_h} {fps_smooth:2.0f}FPS\x1b[0m"
-            )
-            hud2 = (
-                f"\x1b[38;5;245m [WASD]Move [Mouse]Aim [LMB]Fire [RMB]Scope [Wheel/1-4]Gun [MMB/R]Reload "
-                f"{ml_tag}\x1b[38;5;245m [Tab]Unlock [-/+]Sens [F]HD [Esc]Quit\x1b[0m"
-            )
+            if ui_state == "TITLE":
+                hud1 = (
+                    f" \x1b[1;38;5;220mMONKEY STRIKE 3D\x1b[0m | \x1b[38;5;51m{RENDER_MODES[mode_idx]} ({sub_w}x{sub_h})\x1b[0m | "
+                    f"Difficulty: \x1b[38;5;214m{DIFFICULTIES[game.diff_idx][0]}\x1b[0m | \x1b[38;5;244m{fps_smooth:2.0f} FPS\x1b[0m"
+                )
+                hud2 = "\x1b[38;5;245m [W/S or Up/Down or Mouse] Navigate Menu   [Enter / Space / Left-Click] Select   [Esc] Quit\x1b[0m"
+            else:
+                hud1 = (
+                    f" {hp_col}HP {hp_bars} {game.hp:3d}\x1b[0m \x1b[38;5;75mARM:{game.armor:3d}\x1b[0m | "
+                    f"\x1b[1;38;5;220m[{game.wpn_idx + 1}] {wdef.short}\x1b[0m {ammo_state}\x1b[0m | "
+                    f"\x1b[1;38;5;208mWAVE {game.wave}\x1b[0m \x1b[38;5;196mHostiles:{alive_e:2d}\x1b[0m | "
+                    f"\x1b[38;5;118mSCORE:{game.score:5d}\x1b[0m (HS:{game.headshots}) | "
+                    f"\x1b[38;5;244m{sub_w}x{sub_h} {fps_smooth:2.0f}FPS\x1b[0m"
+                )
+                hud2 = (
+                    f"\x1b[38;5;245m [WASD]Move [Mouse]Aim [LMB]Fire [RMB]Scope [Wheel/1-4]Gun [R]Reload "
+                    f"{ml_tag}\x1b[38;5;245m [Tab]Unlock [Esc/P]Pause\x1b[0m"
+                )
 
-            sys.stdout.write(f"\x1b[H{frame_str}\n{hud1}\x1b[K\n{hud2}\x1b[K")
+            extra_overlay = ""
+            if ui_state != "PLAYING":
+                extra_overlay, menu_hitboxes = build_menu_overlay(
+                    ui_state, menu_sel, cols, rows, game, inp, hd_mgr, mode_idx, show_minimap
+                )
+            elif game.reload_timer > 0.0:
+                menu_hitboxes = []
+                r_prog = max(0.0, min(1.0, 1.0 - game.reload_timer / max(0.01, wdef.reload_time)))
+                stg_names = (
+                    ["GRABBING SHELL", "LOADING GATE", "SHELL INSERT", "TUBE LOCKED", "PUMP RACKING"]
+                    if game.wpn_idx == 2
+                    else ["GRABBING MAG", "MAG EJECTED", "INSERTING MAG", "MAG LOCKED", "RACKING BOLT"]
+                )
+                stg_lbl = stg_names[min(4, int(r_prog * 5))]
+                filled = int(round(r_prog * 12))
+                bar_s = "█" * filled + "░" * (12 - filled)
+                rl_txt = f" ↻ {stg_lbl} [{bar_s}] {int(r_prog * 100):2d}% "
+                rl_r = min(rows - 2, rows // 2 + 3)
+                rl_c = max(1, (cols - len(rl_txt)) // 2)
+                extra_overlay = f"\x1b[{rl_r + 1};{rl_c + 1}H\x1b[1;38;2;255;220;65;48;2;20;26;38m{rl_txt}{RESET}"
+            else:
+                menu_hitboxes = []
+
+            # Position cursor cleanly at bottom after drawing frame + HUD + any floating menu/reload overlay
+            end_pos = f"\x1b[{rows + 2};1H"
+            sys.stdout.write(f"\x1b[H{frame_str}\n{hud1}\x1b[K\n{hud2}\x1b[K{extra_overlay}{end_pos}")
             sys.stdout.flush()
 
             elapsed = time.perf_counter() - now
