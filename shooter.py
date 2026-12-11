@@ -838,6 +838,56 @@ def build_enemy_sprites() -> Dict[str, List[np.ndarray]]:
     ]
     sprites["proj_red"] = [_bake_3d_primitives_to_rgba(proj_plasma, 28, 28)]
 
+    # Live RPG Rocket Warhead (Olive/Banana-Gold warhead + blazing exhaust core!)
+    proj_rocket = [
+        (0.0, 0.0, 0.10, 0.38, 0.38, 0.45, (82, 118, 56), 0.7),
+        (0.0, 0.0, -0.15, 0.48, 0.48, 0.35, (252, 212, 38), 1.1),
+        (0.0, 0.0, -0.45, 0.62, 0.62, 0.40, (255, 140, 28), 1.3),
+        (0.0, 0.0, -0.65, 0.34, 0.34, 0.28, (255, 250, 195), 1.4),
+    ]
+    sprites["proj_rocket"] = [_bake_3d_primitives_to_rgba(proj_rocket, 36, 36)]
+
+    # Throwable Bouncing HE Banana-Frag Grenade
+    proj_grenade = [
+        (0.0, -0.05, 0.0, 0.46, 0.54, 0.46, (64, 92, 48), 0.55),
+        (0.0, -0.05, -0.04, 0.49, 0.18, 0.48, (252, 216, 36), 0.85),
+        (0.0, 0.50, 0.0, 0.18, 0.16, 0.18, (150, 160, 175), 0.95),
+        (0.10, 0.52, -0.18, 0.12, 0.12, 0.12, (255, 45, 45), 1.4),
+    ]
+    sprites["proj_grenade"] = [_bake_3d_primitives_to_rgba(proj_grenade, 32, 32)]
+
+    # Shootable Red Hazard Explosive Barrel!
+    barrel_prims = [
+        (0.0, -0.05, 0.0, 0.48, 0.82, 0.48, (205, 34, 32), 0.65),
+        (0.0, 0.58, -0.02, 0.50, 0.08, 0.50, (48, 52, 60), 0.8),
+        (0.0, -0.68, -0.02, 0.50, 0.08, 0.50, (48, 52, 60), 0.8),
+        (0.0, -0.05, -0.03, 0.495, 0.20, 0.495, (245, 195, 32), 0.75),
+    ]
+    sprites["barrel"] = [_bake_3d_primitives_to_rgba(barrel_prims, 56, 64)]
+
+    # 3-Frame Expanding 3D Volumetric Fireball Explosion!
+    exp0 = [
+        (0.0, 0.0, 0.0, 0.62, 0.62, 0.62, (255, 165, 30), 1.3),
+        (0.0, 0.0, -0.35, 0.44, 0.44, 0.44, (255, 252, 205), 1.4),
+    ]
+    exp1 = [
+        (-0.24, -0.12, 0.08, 0.52, 0.50, 0.50, (235, 78, 22), 1.1),
+        (0.26, -0.08, 0.06, 0.50, 0.48, 0.48, (245, 95, 24), 1.1),
+        (0.0, 0.24, 0.04, 0.54, 0.52, 0.52, (255, 145, 28), 1.2),
+        (0.0, -0.02, -0.25, 0.52, 0.50, 0.48, (255, 230, 95), 1.35),
+    ]
+    exp2 = [
+        (-0.30, -0.14, 0.10, 0.48, 0.46, 0.46, (72, 62, 60), 0.3),
+        (0.30, 0.06, 0.08, 0.46, 0.46, 0.46, (82, 68, 64), 0.3),
+        (0.0, 0.28, 0.06, 0.50, 0.48, 0.46, (95, 72, 62), 0.35),
+        (-0.06, 0.04, -0.15, 0.34, 0.32, 0.32, (235, 92, 24), 1.1),
+    ]
+    sprites["explosion"] = [
+        _bake_3d_primitives_to_rgba(exp0, 64, 64),
+        _bake_3d_primitives_to_rgba(exp1, 64, 64),
+        _bake_3d_primitives_to_rgba(exp2, 64, 64),
+    ]
+
     return sprites
 
 
@@ -1429,6 +1479,140 @@ def build_viewmodel_sprites() -> List[ViewmodelPack]:
 
     models.append(bake_weapon_pack(build_awp, (0.0, 0.025, 1.04), 1.30, (0.165, -0.145, 0.31), -0.20, 0.07, -0.02))
 
+    # --- [5] TACTICAL COMBAT KNIFE (Brushed Bowie/Karambit Blade + Slash, Heavy Stab & CS2 Flip Inspect!) ---
+    BLADE_STEEL = (186, 198, 218)
+    SLASH_GLOW = (190, 245, 255)
+
+    def build_knife_mesh(sc: AnalyticScene, slash_trail: bool = False) -> None:
+        _add_fp_hands_analytic(sc, 0.04, two_handed=False, left_target=None)
+        # Golden Karambit/M9 Pommel Ring + Ribbed Tactical Handle + Wide M9 Crossguard
+        sc.add_cyl((0.0, -0.142, -0.020), (0.0, -0.142, -0.004), 0.020, BANA, 1.15, hollow_p2=True)
+        sc.add_box(0.0, -0.075, 0.012, 0.015, 0.056, 0.022, POLY, 0.55, pitch=-0.20)
+        sc.add_box(0.0, -0.014, 0.026, 0.024, 0.009, 0.038, DARK_STEEL, 1.0, pitch=-0.20)
+        # Tapered M9 Bayonet / Bowie Steel Blade (aligned cleanly along pitch=-0.20 to a razor point!)
+        sc.add_box(0.0, 0.068, 0.044, 0.0050, 0.074, 0.023, BLADE_STEEL, 1.45, pitch=-0.20)
+        sc.add_box(0.0, 0.152, 0.064, 0.0044, 0.024, 0.017, BLADE_STEEL, 1.48, pitch=-0.20)
+        sc.add_box(0.0, 0.184, 0.073, 0.0036, 0.016, 0.011, BLADE_STEEL, 1.50, pitch=-0.20)
+        sc.add_box(0.0, 0.204, 0.079, 0.0028, 0.010, 0.005, BLADE_STEEL, 1.55, pitch=-0.20)
+        # Dark Fuller Blood-Groove + Golden Tiger-Spine Serrations
+        sc.add_box(-0.0055, 0.066, 0.040, 0.0018, 0.056, 0.005, DARK_STEEL, 0.50, pitch=-0.20, chamfer=False)
+        sc.add_box(0.0, 0.065, 0.023, 0.0058, 0.070, 0.004, BANA, 1.20, pitch=-0.20, chamfer=False)
+        for st_i in range(4):
+            sy_t = 0.025 + st_i * 0.026
+            sz_t = 0.014 + st_i * 0.005
+            sc.add_box(0.0, sy_t, sz_t, 0.0055, 0.006, 0.005, DARK_STEEL, 0.9, pitch=-0.20, chamfer=False)
+        if slash_trail:
+            # Sleek cyan-silver slash motion arc trailing behind the cutting edge
+            sc.add_curved_tube(
+                [(0.12, 0.19, 0.10), (0.05, 0.17, 0.09), (-0.01, 0.12, 0.07)],
+                [0.003, 0.008, 0.012],
+                SLASH_GLOW,
+                2.2,
+            )
+
+    sc_k_idle = AnalyticScene()
+    build_knife_mesh(sc_k_idle, slash_trail=False)
+    k_idle = _raytrace_perspective_viewmodel(sc_k_idle, (0.145, -0.088, 0.31), -0.34, 0.26, -0.18)
+
+    sc_k_slash = AnalyticScene()
+    build_knife_mesh(sc_k_slash, slash_trail=True)
+    k_slash = _raytrace_perspective_viewmodel(sc_k_slash, (0.055, -0.065, 0.27), -0.78, 0.16, -0.95)
+
+    # Reload frames for Knife: [0] = Heavy Forward Stab Thrust!, [1..4] = CS2 Tactical Knife Spin/Inspect!
+    sc_k_stab = AnalyticScene()
+    build_knife_mesh(sc_k_stab, slash_trail=True)
+    k_stab = _raytrace_perspective_viewmodel(sc_k_stab, (0.065, -0.085, 0.22), -0.16, -0.52, -0.25, out_w=140, out_h=88)
+
+    k_inspect = [k_stab]
+    for k_rol, k_pit, k_yaw in ((0.55, 0.50, -0.55), (1.45, 0.42, -0.45), (2.40, 0.38, -0.35), (0.15, 0.40, -0.30)):
+        sc_ki = AnalyticScene()
+        build_knife_mesh(sc_ki, slash_trail=False)
+        k_inspect.append(
+            _raytrace_perspective_viewmodel(sc_ki, (0.11, -0.11, 0.28), k_yaw, k_pit, k_rol, out_w=140, out_h=88)
+        )
+    models.append((k_idle, k_slash, k_inspect))
+
+    # --- [6] RPG-7 "BANANA-ZOOKA" ROCKET LAUNCHER (With Conical PG-7V Warhead & Muzzle-Loading Reload!) ---
+    RPG_OLIVE = (72, 106, 52)
+
+    def build_rpg(sc: AnalyticScene, mag_off: Tuple[float, float, float], bolt_z: float, stage: int) -> None:
+        # stage 0 = loaded idle; stage -1 = just fired (no warhead!); stages 1..5 = muzzle-loading fresh warhead!
+        has_warhead = stage != -1 and stage != 1
+        wx, wy, wz = 0.0, 0.0, 0.0
+        l_tgt: Optional[Tuple[float, float, float]] = None
+        if stage == 1:
+            l_tgt = (-0.08, -0.12, 0.34)  # Reaching down for spare RPG rocket
+        elif stage == 2:
+            wx, wy, wz = -0.065, 0.025, 0.24  # Bringing fresh PG-7V warhead in front of muzzle!
+            l_tgt = (-0.075, -0.01, 0.66)
+        elif stage == 3:
+            wx, wy, wz = -0.012, 0.005, 0.14  # Aligning warhead spigot with barrel mouth
+            l_tgt = (-0.045, -0.015, 0.60)
+        elif stage == 4:
+            wx, wy, wz = 0.0, 0.0, 0.05       # Sliding warhead down into launcher tube!
+            l_tgt = (-0.040, -0.020, 0.52)
+        elif stage == 5:
+            wx, wy, wz = 0.0, 0.0, 0.0        # Warhead seated, locking trigger/primer
+            l_tgt = (-0.032, -0.035, 0.30)
+
+        _add_fp_hands_analytic(sc, 0.26, fore_y=-0.045, two_handed=True, left_target=l_tgt)
+
+        # Heavy Shoulder-Fired RPG-7 Steel Tube + Redwood Thermal Shroud + Flared Rear Venturi Cone
+        sc.add_cyl((0.0, 0.015, -0.24), (0.0, 0.015, -0.08), 0.040, DARK_STEEL, 0.85)
+        sc.add_cyl((0.0, 0.015, -0.08), (0.0, 0.015, 0.24), 0.034, WOOD, 0.55)
+        sc.add_cyl((0.0, 0.015, 0.24), (0.0, 0.015, 0.50), 0.030, RPG_OLIVE, 0.75, hollow_p2=(not has_warhead))
+        sc.add_cyl((0.0, 0.015, 0.48), (0.0, 0.015, 0.51), 0.035, DARK_STEEL, 0.95, hollow_p2=(not has_warhead))
+        # Dual RPG Pistol Grip + Foregrip + Flip-Up Ladder Iron Sights
+        sc.add_box(0.0, -0.092, 0.02, 0.019, 0.068, 0.026, WOOD, 0.55, pitch=-0.22)
+        sc.add_box(0.0, -0.082, 0.25, 0.018, 0.058, 0.024, POLY, 0.50, pitch=-0.12)
+        sc.add_box(0.0, 0.064, 0.10, 0.010, 0.018, 0.006, DARK_STEEL, 0.80, chamfer=False)
+        sc.add_box(0.0, 0.068, 0.45, 0.014, 0.024, 0.006, DARK_STEEL, 0.85, chamfer=False)
+        sc.add_box(0.0, 0.082, 0.45, 0.004, 0.007, 0.007, TRITIUM, 2.2, chamfer=False)
+
+        # Bulbous Conical PG-7V Explosive Warhead (Olive + Ripe Banana-Gold Band + Silver Piezo Fuse Tip!)
+        if has_warhead:
+            sc.add_cyl((wx, 0.015 + wy, 0.48 + wz), (wx, 0.015 + wy, 0.58 + wz), 0.024, RPG_OLIVE, 0.75)
+            sc.add_cyl((wx, 0.015 + wy, 0.57 + wz), (wx, 0.015 + wy, 0.67 + wz), 0.052, RPG_OLIVE, 0.80)
+            sc.add_cyl((wx, 0.015 + wy, 0.64 + wz), (wx, 0.015 + wy, 0.70 + wz), 0.054, BANA, 0.90)
+            sc.add_cyl((wx, 0.015 + wy, 0.70 + wz), (wx, 0.015 + wy, 0.77 + wz), 0.036, RPG_OLIVE, 0.80)
+            sc.add_cyl((wx, 0.015 + wy, 0.77 + wz), (wx, 0.015 + wy, 0.84 + wz), 0.014, STEEL, 1.30)
+
+    rpg_anc = (0.175, -0.135, 0.30)
+    sc_rpg_idle = AnalyticScene()
+    build_rpg(sc_rpg_idle, (0.0, 0.0, 0.0), 0.0, 0)
+    rpg_idle = _raytrace_perspective_viewmodel(sc_rpg_idle, rpg_anc, -0.20, 0.07, -0.02)
+
+    sc_rpg_fire = AnalyticScene()
+    build_rpg(sc_rpg_fire, (0.0, 0.0, 0.0), 0.0, -1)  # Warhead launched out of tube!
+    _add_muzzle_flash_analytic(sc_rpg_fire, 0.0, 0.015, 0.53, 1.55)
+    rpg_fire = _raytrace_perspective_viewmodel(
+        sc_rpg_fire, (rpg_anc[0] + 0.012, rpg_anc[1] + 0.020, rpg_anc[2] - 0.045), -0.20, 0.14, -0.02
+    )
+
+    rpg_reloads: List[np.ndarray] = []
+    RPG_REL_POSES = [
+        ((-0.015, -0.015, 0.01), -0.10, -0.08, 0.18, 1),
+        ((-0.015, -0.010, 0.02), -0.14, -0.05, 0.22, 2),
+        ((-0.010, -0.005, 0.02), -0.12, -0.03, 0.18, 3),
+        ((-0.005, 0.010, 0.01), -0.08, 0.03, 0.10, 4),
+        ((0.000, 0.018, 0.00), -0.03, 0.06, -0.05, 5),
+    ]
+    for (dax, day, daz), dyw, dpt, drl, stg in RPG_REL_POSES:
+        sc_rr = AnalyticScene()
+        build_rpg(sc_rr, (0.0, 0.0, 0.0), 0.0, stg)
+        rpg_reloads.append(
+            _raytrace_perspective_viewmodel(
+                sc_rr,
+                (rpg_anc[0] + dax, rpg_anc[1] + day, rpg_anc[2] + daz),
+                -0.20 + dyw,
+                0.07 + dpt,
+                -0.02 + drl,
+                out_w=140,
+                out_h=88,
+            )
+        )
+    models.append((rpg_idle, rpg_fire, rpg_reloads))
+
     return models
 
 
@@ -1586,6 +1770,8 @@ WEAPONS_DEF = [
     WeaponDef("Banana-47 Rifle", "BANANA-47", 30, 0.105, 28, 1, 0.022, True, 1.35),
     WeaponDef("XM1014 Shotgun", "XM1014", 7, 0.42, 18, 7, 0.085, False, 1.45),
     WeaponDef("AWP Sniper", "AWP", 5, 0.78, 115, 1, 0.002, False, 1.65),
+    WeaponDef("Combat Knife", "KNIFE", 1, 0.40, 58, 1, 0.0, False, 1.60, infinite_reserve=True),
+    WeaponDef("RPG-7 Banana-Zooka", "RPG-7", 1, 0.55, 0, 1, 0.0, False, 2.10),
 ]
 
 
@@ -1618,6 +1804,11 @@ class Projectile:
     damage: int
     sprite_key: str
     ttl: float = 4.5
+    owner: str = "enemy"          # "enemy" or "player"
+    explosive_radius: float = 0.0
+    blast_dmg: int = 0
+    bounce: bool = False          # True = bouncing HE grenade
+    fuse: float = 0.0
 
 
 @dataclass
@@ -1638,6 +1829,25 @@ class Particle:
     vz: float
     color: Tuple[int, int, int]
     ttl: float
+
+
+@dataclass
+class Explosion:
+    x: float
+    y: float
+    z: float
+    radius: float
+    t: float = 0.0
+    ttl: float = 0.55
+
+
+@dataclass
+class Barrel:
+    x: float
+    y: float
+    hp: int = 30
+    fuse: float = -1.0
+    alive: bool = True
 
 
 # ---------------------------------------------------------------------------
@@ -1688,6 +1898,8 @@ def render_3d_viewport(
     hurt_flash: float,
     bonus_flash: float,
     show_minimap: bool,
+    barrels: Optional[list] = None,
+    explosions: Optional[list] = None,
 ) -> np.ndarray:
     """Vectorized 3D raycast of walls/floor/ceiling + depth-sorted 3D sprites + particles + viewmodel + radar."""
     map_h, map_w = grid.shape
@@ -1842,6 +2054,29 @@ def render_3d_viewport(
         tx = inv_det * (dir_y * dx - dir_x * dy)
         renderables.append((dx * dx + dy * dy, tx, ty, pr.z - 0.11, 0.22, 0.22, sprites_db[pr.sprite_key][0], False))
 
+    for br in barrels or []:
+        if not br.alive:
+            continue
+        dx, dy = br.x - px, br.y - py
+        ty = inv_det * (-plane_y * dx + plane_x * dy)
+        if ty <= 0.15:
+            continue
+        tx = inv_det * (dir_y * dx - dir_x * dy)
+        renderables.append((dx * dx + dy * dy, tx, ty, 0.0, 0.62, 0.46, sprites_db["barrel"][0], br.fuse >= 0.0))
+
+    for ex in explosions or []:
+        dx, dy = ex.x - px, ex.y - py
+        ty = inv_det * (-plane_y * dx + plane_x * dy)
+        if ty <= 0.15:
+            continue
+        tx = inv_det * (dir_y * dx - dir_x * dy)
+        e_prog = max(0.0, min(0.999, ex.t / ex.ttl))
+        e_frames = sprites_db["explosion"]
+        e_img = e_frames[min(len(e_frames) - 1, int(e_prog * len(e_frames)))]
+        e_size = ex.radius * (0.55 + 0.80 * e_prog)
+        # Slightly negative distance bias so fireballs render in front of the thing that exploded
+        renderables.append((dx * dx + dy * dy - 0.3, tx, ty, ex.z - e_size * 0.5, e_size, e_size, e_img, False))
+
     # Painter's algorithm from farthest to nearest + per-column Z-buffer occlusion against walls!
     renderables.sort(key=lambda item: item[0], reverse=True)
 
@@ -1977,6 +2212,13 @@ def render_3d_viewport(
             radar_box = frame[pad_y : pad_y + mh_px, pad_x : pad_x + mw_px]
             radar_box[grid_up] = (95, 118, 142)
             radar_box[~grid_up] = np.minimum(255, radar_box[~grid_up].astype(np.uint16) + 22).astype(np.uint8)
+
+            for br in barrels or []:
+                if not br.alive:
+                    continue
+                rx_b = pad_x + int(br.x * cell_w)
+                ry_b = pad_y + int(br.y * cell_h)
+                frame[max(0, ry_b) : min(sub_h, ry_b + cell_h), max(0, rx_b) : min(sub_w, rx_b + cell_w)] = (235, 95, 28)
 
             for pk in pickups:
                 rx_p = pad_x + int(pk.x * cell_w)
@@ -2250,8 +2492,9 @@ class ShooterGame:
         self.scoped = False
 
         self.wpn_idx = 1  # Start with iconic Banana-47 Rifle!
-        self.mags = [12, 30, 7, 5]
-        self.reserve = [999, 120, 28, 15]
+        self.mags = [12, 30, 7, 5, 1, 1]
+        self.reserve = [999, 120, 28, 15, 999, 4]
+        self.grenades = 3
         self.fire_timer = 0.0
         self.reload_timer = 0.0
         self.muzzle_timer = 0.0
@@ -2274,6 +2517,18 @@ class ShooterGame:
         self.pickups: List[Pickup] = []
         self.projectiles: List[Projectile] = []
         self.particles: List[Particle] = []
+        self.barrels: List[Barrel] = []
+        self.explosions: List[Explosion] = []
+        self.total_blasts = 0
+
+        # Melee / Knife / Grenade state
+        self.melee_timer = 0.0
+        self.melee_dur = 0.24
+        self.melee_cd = 0.0
+        self.melee_heavy = False
+        self.inspect_timer = 0.0
+        self.grenade_cd = 0.0
+        self.shake = 0.0
 
         self.load_wave(1)
 
@@ -2289,8 +2544,9 @@ class ShooterGame:
         self.armor = 50
         self.game_over = False
         self.wpn_idx = 1
-        self.mags = [12, 30, 7, 5]
-        self.reserve = [999, 120, 28, 15]
+        self.mags = [12, 30, 7, 5, 1, 1]
+        self.reserve = [999, 120, 28, 15, 999, 4]
+        self.grenades = 3
         self.scoped = False
         self.load_wave(1)
         self.set_toast("NEW OPERATION STARTED — Good hunting, Operator!", 3.2)
@@ -2309,6 +2565,8 @@ class ShooterGame:
         self.particles.clear()
         self.enemies.clear()
         self.pickups.clear()
+        self.barrels.clear()
+        self.explosions.clear()
 
         # Collect open tiles far enough from player spawn
         open_far: List[Tuple[float, float]] = []
@@ -2386,6 +2644,12 @@ class ShooterGame:
                 Pickup(kind="medkit" if idx % 2 == 0 else "ammo", x=kx, y=ky, bob_phase=idx * 1.3)
             )
 
+        # Scatter red hazard explosive barrels around the arena (shoot them near enemies!)
+        barrel_pts = open_mid[5:8] + open_far[-8:-5]
+        for bx, by in barrel_pts[:5]:
+            if all(math.hypot(bx - pk.x, by - pk.y) > 0.9 for pk in self.pickups):
+                self.barrels.append(Barrel(bx + self.rng.uniform(-0.2, 0.2), by + self.rng.uniform(-0.2, 0.2)))
+
     def can_stand(self, nx: float, ny: float, rad: float = 0.25) -> bool:
         h, w = self.grid.shape
         for ox in (-rad, rad):
@@ -2406,11 +2670,16 @@ class ShooterGame:
         if 0 <= new_idx < len(WEAPONS_DEF) and new_idx != self.wpn_idx:
             self.wpn_idx = new_idx
             self.reload_timer = 0.0
+            self.inspect_timer = 0.0
             if new_idx != 3:
                 self.scoped = False
             self.set_toast(f"Equipped [{new_idx + 1}] {WEAPONS_DEF[new_idx].name}", 1.8)
 
     def start_reload(self) -> None:
+        if self.wpn_idx == 4:  # Knife: [R] plays the CS2-style flip inspect instead
+            if self.inspect_timer <= 0.0 and self.melee_timer <= 0.0:
+                self.inspect_timer = 1.6
+            return
         wdef = WEAPONS_DEF[self.wpn_idx]
         if self.reload_timer > 0.0 or self.mags[self.wpn_idx] >= wdef.mag_size:
             return
@@ -2434,7 +2703,12 @@ class ShooterGame:
             self.reserve[self.wpn_idx] -= take
 
     def fire_weapon(self) -> None:
-        if self.game_over or self.reload_timer > 0.0 or self.fire_timer > 0.0:
+        if self.game_over:
+            return
+        if self.wpn_idx == 4:
+            self.do_melee(heavy=False)
+            return
+        if self.reload_timer > 0.0 or self.fire_timer > 0.0 or self.melee_timer > 0.0:
             return
         wdef = WEAPONS_DEF[self.wpn_idx]
         if self.mags[self.wpn_idx] <= 0:
@@ -2444,7 +2718,27 @@ class ShooterGame:
         self.mags[self.wpn_idx] -= 1
         self.fire_timer = wdef.fire_cooldown
         self.muzzle_timer = 0.09
+        self.inspect_timer = 0.0
         self.recoil = min(1.0, self.recoil + (0.85 if self.wpn_idx in (2, 3) else 0.42))
+
+        if self.wpn_idx == 5:  # RPG-7: launch a live explosive rocket!
+            self.muzzle_timer = 0.16
+            self.recoil = 1.0
+            self.shake = max(self.shake, 0.20)
+            cp = math.cos(self.pitch)
+            rdx, rdy, rdz = math.cos(self.yaw) * cp, math.sin(self.yaw) * cp, math.sin(self.pitch)
+            sx, sy = self.px + rdx * 0.30, self.py + rdy * 0.30
+            if self.grid[int(sy), int(sx)] > 0:
+                sx, sy = self.px, self.py
+            spd = 9.5
+            self.projectiles.append(
+                Projectile(
+                    sx, sy, 0.47, rdx * spd, rdy * spd, rdz * spd, 0, "proj_rocket",
+                    ttl=3.0, owner="player", explosive_radius=2.3, blast_dmg=170,
+                )
+            )
+            self.set_toast("RPG AWAY!", 1.0)
+            return
 
         spread_mult = 0.25 if self.scoped else 1.0
         pz_eye = 0.52
@@ -2492,7 +2786,35 @@ class ShooterGame:
                     hit_enemy = en
                     hit_z = z_at
 
-            if hit_enemy is not None:
+            # Explosive barrels can block / catch bullets too
+            hit_barrel: Optional[Barrel] = None
+            for br in self.barrels:
+                if not br.alive:
+                    continue
+                vx, vy = br.x - self.px, br.y - self.py
+                proj = vx * rdx + vy * rdy
+                if proj <= 0.15 or proj >= hit_d:
+                    continue
+                if (vx * vx + vy * vy) - proj * proj > 0.27 * 0.27:
+                    continue
+                z_at = pz_eye + rdz * proj
+                if 0.0 <= z_at <= 0.64:
+                    hit_d, hit_barrel, hit_enemy, hit_z = proj, br, None, z_at
+
+            if hit_barrel is not None:
+                any_hit = True
+                hit_barrel.hp -= wdef.damage
+                if hit_barrel.hp <= 0 and hit_barrel.fuse < 0.0:
+                    hit_barrel.fuse = 0.05
+                for _ in range(4):
+                    self.particles.append(
+                        Particle(
+                            hit_barrel.x - rdx * 0.25, hit_barrel.y - rdy * 0.25, hit_z,
+                            self.rng.uniform(-1.3, 1.3), self.rng.uniform(-1.3, 1.3), self.rng.uniform(0.0, 1.6),
+                            (255, 205, 90), 0.25,
+                        )
+                    )
+            elif hit_enemy is not None:
                 any_hit = True
                 is_head = hit_z >= (hit_enemy.height * 0.70)
                 dmg = int(wdef.damage * (2.4 if is_head else 1.0))
@@ -2582,6 +2904,167 @@ class ShooterGame:
         if self.mags[self.wpn_idx] == 0:
             self.start_reload()
 
+    # ------------------------------------------------------------------
+    # Melee, Grenades & Explosions
+    # ------------------------------------------------------------------
+    def _kill_enemy(self, en: Enemy, tag: str = "", mult: float = 1.0) -> str:
+        self.kills += 1
+        pts = int((350 if en.kind == "boss" else (140 if en.kind == "trooper" else 110)) * mult)
+        self.score += pts
+        label = "Cyber-Ape Boss" if en.kind == "boss" else ("Monkey Guerilla" if en.kind == "monkey" else "Rogue Trooper")
+        for _ in range(10):
+            self.particles.append(
+                Particle(
+                    en.x, en.y, 0.45,
+                    self.rng.uniform(-2.4, 2.4), self.rng.uniform(-2.4, 2.4), self.rng.uniform(-0.6, 2.2),
+                    (255, 210, 40) if en.kind == "monkey" else (255, 75, 40), 0.48,
+                )
+            )
+        if self.rng.random() < 0.42:
+            self.pickups.append(Pickup("medkit" if self.hp < 65 else "ammo", en.x, en.y))
+        return f"{tag}{label} +{pts}"
+
+    def do_melee(self, heavy: bool = False, quick: bool = False) -> None:
+        """Knife slash (wide arc, cleaves 2 targets) or heavy stab lunge (single target, huge damage)."""
+        if self.game_over or self.melee_cd > 0.0:
+            return
+        self.melee_heavy = heavy
+        self.melee_dur = 0.34 if heavy else 0.24
+        self.melee_timer = self.melee_dur
+        self.melee_cd = 0.80 if heavy else 0.40
+        self.inspect_timer = 0.0
+        self.scoped = False
+        if quick and self.reload_timer > 0.0:
+            self.reload_timer = 0.0  # Quick-melee cancels a reload
+
+        fx, fy = math.cos(self.yaw), math.sin(self.yaw)
+        if heavy:  # Short forward lunge
+            self.px, self.py = self.try_move_entity(self.px, self.py, fx * 0.22, fy * 0.22, 0.25)
+        reach = 1.50 if heavy else 1.30
+        min_dot = 0.86 if heavy else 0.70
+        dmg = 135 if heavy else 58
+
+        cands: List[Tuple[float, Enemy]] = []
+        for en in self.enemies:
+            if en.hp <= 0:
+                continue
+            dx, dy = en.x - self.px, en.y - self.py
+            d = max(0.01, math.hypot(dx, dy))
+            if d - en.radius > reach:
+                continue
+            if (dx * fx + dy * fy) / d < min_dot and d > en.radius + 0.15:
+                continue
+            if not has_line_of_sight(self.grid, self.px, self.py, en.x, en.y):
+                continue
+            cands.append((d, en))
+        cands.sort(key=lambda c: c[0])
+        targets = cands[:1] if heavy else cands[:2]
+
+        names: List[str] = []
+        for _, en in targets:
+            en.hp -= dmg
+            en.hit_flash = 0.2
+            en.x, en.y = self.try_move_entity(en.x, en.y, fx * 0.35, fy * 0.35, en.radius)
+            for _ in range(7):
+                self.particles.append(
+                    Particle(
+                        en.x - fx * 0.2, en.y - fy * 0.2, 0.5,
+                        self.rng.uniform(-1.5, 1.5), self.rng.uniform(-1.5, 1.5), self.rng.uniform(-0.4, 1.6),
+                        (240, 40, 40), 0.35,
+                    )
+                )
+            if en.hp <= 0:
+                names.append(self._kill_enemy(en, "STABBED! " if heavy else "KNIFED! ", 1.6))
+
+        for br in self.barrels:
+            if not br.alive:
+                continue
+            dx, dy = br.x - self.px, br.y - self.py
+            d = max(0.01, math.hypot(dx, dy))
+            if d <= reach and (dx * fx + dy * fy) / d >= 0.5:
+                br.hp -= dmg
+                if br.hp <= 0 and br.fuse < 0.0:
+                    br.fuse = 0.30
+
+        if targets:
+            self.hitmarker_timer = 0.18
+            self.hitmarker_crit = heavy
+        if names:
+            self.set_toast(" | ".join(names[:2]), 2.0)
+
+    def throw_grenade(self) -> None:
+        if self.game_over or self.grenade_cd > 0.0:
+            return
+        if self.grenades <= 0:
+            self.set_toast("NO GRENADES — grab Banana Ammo Crates!", 1.6)
+            return
+        self.grenades -= 1
+        self.grenade_cd = 0.65
+        cp = math.cos(self.pitch)
+        dx, dy = math.cos(self.yaw), math.sin(self.yaw)
+        sx, sy = self.px + dx * 0.3, self.py + dy * 0.3
+        if self.grid[int(sy), int(sx)] > 0:
+            sx, sy = self.px, self.py
+        spd = 6.8
+        self.projectiles.append(
+            Projectile(
+                sx, sy, 0.55, dx * spd * cp, dy * spd * cp, 2.4 + math.sin(self.pitch) * spd, 0, "proj_grenade",
+                ttl=6.0, owner="player", explosive_radius=2.1, blast_dmg=135, bounce=True, fuse=1.7,
+            )
+        )
+        self.set_toast(f"FIRE IN THE HOLE! ({self.grenades} grenades left)", 1.4)
+
+    def explode(self, x: float, y: float, z: float, radius: float, dmg: int) -> None:
+        """Area-of-effect blast: falloff damage, knockback, chain-reacts barrels, can hurt the player."""
+        self.total_blasts += 1
+        self.explosions.append(Explosion(x, y, max(0.18, min(0.75, z)), radius))
+        self.shake = max(self.shake, 0.40)
+        palette = [(255, 215, 70), (255, 140, 30), (240, 80, 25), (90, 80, 76)]
+        for _ in range(26):
+            self.particles.append(
+                Particle(
+                    x, y, max(0.1, z),
+                    self.rng.uniform(-3.2, 3.2), self.rng.uniform(-3.2, 3.2), self.rng.uniform(0.2, 3.4),
+                    self.rng.choice(palette), self.rng.uniform(0.35, 0.7),
+                )
+            )
+
+        names: List[str] = []
+        hit_any = False
+        for en in self.enemies:
+            if en.hp <= 0:
+                continue
+            dx, dy = en.x - x, en.y - y
+            d = math.hypot(dx, dy)
+            reach = radius + en.radius
+            if d > reach or not has_line_of_sight(self.grid, x, y, en.x, en.y):
+                continue
+            fall = max(0.25, 1.0 - d / reach)
+            en.hp -= int(dmg * fall)
+            en.hit_flash = 0.22
+            hit_any = True
+            if d > 0.01:
+                en.x, en.y = self.try_move_entity(en.x, en.y, dx / d * 0.5 * fall, dy / d * 0.5 * fall, en.radius)
+            if en.hp <= 0:
+                names.append(self._kill_enemy(en, "BLASTED! ", 1.25))
+
+        for br in self.barrels:
+            if br.alive and br.fuse < 0.0 and math.hypot(br.x - x, br.y - y) <= radius:
+                br.hp = 0
+                br.fuse = 0.12 + self.rng.random() * 0.12  # Chain reaction!
+
+        pd = math.hypot(self.px - x, self.py - y)
+        if pd < radius and has_line_of_sight(self.grid, x, y, self.px, self.py):
+            self.apply_player_damage(int(dmg * 0.42 * (1.0 - pd / radius)))
+            self.shake = max(self.shake, 0.65)
+
+        if hit_any:
+            self.hitmarker_timer = 0.2
+            self.hitmarker_crit = True
+        if names:
+            bonus = " MULTI-KILL!" if len(names) >= 2 else ""
+            self.set_toast(" | ".join(names[:2]) + bonus, 2.4)
+
     def apply_player_damage(self, dmg: int) -> None:
         if self.game_over:
             return
@@ -2603,12 +3086,24 @@ class ShooterGame:
         self.hitmarker_timer = max(0.0, self.hitmarker_timer - dt)
         self.hurt_flash = max(0.0, self.hurt_flash - dt * 1.9)
         self.bonus_flash = max(0.0, self.bonus_flash - dt * 1.6)
+        self.melee_timer = max(0.0, self.melee_timer - dt)
+        self.melee_cd = max(0.0, self.melee_cd - dt)
+        self.inspect_timer = max(0.0, self.inspect_timer - dt)
+        self.grenade_cd = max(0.0, self.grenade_cd - dt)
+        self.shake = max(0.0, self.shake - dt * 1.8)
 
         if self.reload_timer > 0.0:
             self.reload_timer -= dt
             if self.reload_timer <= 0.0:
                 self.reload_timer = 0.0
                 self.finish_reload()
+
+        # RPG auto-reloads a fresh warhead shortly after each launch
+        if (
+            self.wpn_idx == 5 and self.mags[5] == 0 and self.reload_timer <= 0.0
+            and self.fire_timer <= 0.0 and self.reserve[5] > 0 and not self.game_over
+        ):
+            self.start_reload()
 
         if self.game_over:
             return
@@ -2617,7 +3112,8 @@ class ShooterGame:
         mag = math.hypot(move_fwd, move_str)
         if mag > 1e-4:
             nf, ns = move_fwd / max(1.0, mag), move_str / max(1.0, mag)
-            spd = (4.85 if sprint else 3.35) * (0.62 if self.scoped else 1.0)
+            knife_boost = 1.24 if self.wpn_idx == 4 else 1.0
+            spd = (4.85 if sprint else 3.35) * (0.62 if self.scoped else 1.0) * knife_boost
             fx, fy = math.cos(self.yaw), math.sin(self.yaw)
             rx, ry = -fy, fx
             dx = (fx * nf + rx * ns) * spd * dt
@@ -2642,8 +3138,10 @@ class ShooterGame:
                     self.reserve[1] += 45
                     self.reserve[2] += 10
                     self.reserve[3] += 5
+                    self.reserve[5] += 1
+                    self.grenades = min(5, self.grenades + 1)
                     self.bonus_flash = 0.40
-                    self.set_toast("+Banana-47 / Shotgun / AWP Reserve Ammo!", 1.8)
+                    self.set_toast("+Ammo, +1 RPG Rocket & +1 Grenade!", 1.8)
             else:
                 kept_pickups.append(pk)
         self.pickups = kept_pickups
@@ -2711,11 +3209,85 @@ class ShooterGame:
                             Projectile(en.x, en.y, 0.54, ca * 6.8, sa * 6.8, 0.0, max(8, int(16 * diff_mult)), "proj_red")
                         )
 
-        # --- Enemy Projectiles ---
+        # --- Projectiles (enemy shots + player rockets & bouncing grenades) ---
         kept_proj: List[Projectile] = []
         h, w = self.grid.shape
+
+        def solid(xx: float, yy: float) -> bool:
+            gx, gy = int(xx), int(yy)
+            return gx < 0 or gx >= w or gy < 0 or gy >= h or self.grid[gy, gx] > 0
+
         for pr in self.projectiles:
             pr.ttl -= dt
+            if pr.owner == "player":
+                if pr.bounce:  # HE grenade: gravity, wall/floor bounces, fuse timer
+                    pr.fuse -= dt
+                    pr.vz -= 7.5 * dt
+                    nx = pr.x + pr.vx * dt
+                    if solid(nx, pr.y):
+                        pr.vx = -pr.vx * 0.55
+                    else:
+                        pr.x = nx
+                    ny = pr.y + pr.vy * dt
+                    if solid(pr.x, ny):
+                        pr.vy = -pr.vy * 0.55
+                    else:
+                        pr.y = ny
+                    pr.z += pr.vz * dt
+                    if pr.z < 0.06:
+                        pr.z = 0.06
+                        if pr.vz < 0.0:
+                            pr.vz = -pr.vz * 0.42
+                            pr.vx *= 0.72
+                            pr.vy *= 0.72
+                    elif pr.z > 0.95:
+                        pr.z = 0.95
+                        pr.vz = -abs(pr.vz) * 0.4
+                    if pr.fuse <= 0.0 or pr.ttl <= 0.0:
+                        self.explode(pr.x, pr.y, pr.z, pr.explosive_radius, pr.blast_dmg)
+                        continue
+                    kept_proj.append(pr)
+                    continue
+
+                # RPG rocket: sub-stepped so it can't tunnel through enemies
+                n_sub = max(1, int(math.hypot(pr.vx, pr.vy) * dt / 0.15) + 1)
+                detonate_at: Optional[Tuple[float, float]] = None
+                for _ in range(n_sub):
+                    ox, oy = pr.x, pr.y
+                    pr.x += pr.vx * dt / n_sub
+                    pr.y += pr.vy * dt / n_sub
+                    pr.z += pr.vz * dt / n_sub
+                    if solid(pr.x, pr.y):
+                        detonate_at = (ox, oy)
+                        break
+                    if pr.z <= 0.02 or pr.z >= 0.98 or pr.ttl <= 0.0:
+                        detonate_at = (pr.x, pr.y)
+                        break
+                    for en in self.enemies:
+                        if en.hp > 0 and math.hypot(en.x - pr.x, en.y - pr.y) <= en.radius + 0.10 and -0.05 <= pr.z <= en.height + 0.08:
+                            detonate_at = (pr.x, pr.y)
+                            break
+                    if detonate_at is None:
+                        for br in self.barrels:
+                            if br.alive and math.hypot(br.x - pr.x, br.y - pr.y) <= 0.32 and pr.z <= 0.68:
+                                detonate_at = (pr.x, pr.y)
+                                break
+                    if detonate_at is not None:
+                        break
+                # Exhaust smoke trail
+                self.particles.append(
+                    Particle(
+                        pr.x - pr.vx * 0.02, pr.y - pr.vy * 0.02, pr.z,
+                        self.rng.uniform(-0.3, 0.3), self.rng.uniform(-0.3, 0.3), self.rng.uniform(0.1, 0.5),
+                        self.rng.choice([(150, 145, 140), (110, 105, 100), (255, 170, 60)]), 0.45,
+                    )
+                )
+                if detonate_at is not None:
+                    self.explode(detonate_at[0], detonate_at[1], pr.z, pr.explosive_radius, pr.blast_dmg)
+                    continue
+                kept_proj.append(pr)
+                continue
+
             if pr.ttl <= 0.0:
                 continue
             pr.x += pr.vx * dt
@@ -2757,11 +3329,28 @@ class ShooterGame:
             kept_pt.append(pt)
         self.particles = kept_pt
 
+        # --- Explosive Barrels (fuse -> blast, supports chain reactions) ---
+        for br in self.barrels:
+            if br.alive and br.fuse >= 0.0:
+                br.fuse -= dt
+                if br.fuse <= 0.0:
+                    br.alive = False
+                    self.explode(br.x, br.y, 0.35, 2.4, 125)
+
+        # --- Fireball animations ---
+        for ex in self.explosions:
+            ex.t += dt
+        self.explosions = [ex for ex in self.explosions if ex.t < ex.ttl]
+        if len(self.particles) > 420:
+            self.particles = self.particles[-420:]
+
         # --- Wave Clear Check ---
         if alive_count == 0:
             self.score += 250 * self.wave
             self.hp = min(self.max_hp, self.hp + 25)
             self.armor = min(100, self.armor + 25)
+            self.reserve[5] += 1
+            self.grenades = min(5, self.grenades + 1)
             self.reserve[1] += 30
             self.reserve[2] += 7
             self.reserve[3] += 4
@@ -3015,10 +3604,14 @@ def main() -> None:
         _ = build_menu_overlay("PAUSED", 0, 100, 34, game, inp, hd_mgr, 0, True)
         _ = build_menu_overlay("SETTINGS", 0, 100, 34, game, inp, hd_mgr, 0, True)
         game.fire_weapon()
+        game.do_melee(heavy=True)
+        game.throw_grenade()
+        game.switch_weapon(5)
+        game.fire_weapon()
         game.start_reload()
         game.update(0.05, 1.0, 0.5, False)
         sys.stdout.write(
-            f"{RESET}\x1b[?25hHeadless 3D Shooter test OK! Enemies: {len(game.enemies)} | Reload frames: {len(game.viewmodels[1][2])}\n"
+            f"{RESET}\x1b[?25hHeadless 3D Shooter test OK! Weapons: {len(game.viewmodels)} | Barrels: {len(game.barrels)} | Projectiles: {len(game.projectiles)}\n"
         )
         return
 
@@ -3187,13 +3780,20 @@ def main() -> None:
                         game.set_toast(f"Mouse Sensitivity: {inp.sensitivity:.2f}x", 1.6)
                     elif ev == "fire_tap":
                         fire_tap = True
-                    elif ev in ("1", "2", "3", "4"):
+                    elif ev in ("1", "2", "3", "4", "5", "6"):
                         game.switch_weapon(int(ev) - 1)
+                    elif ev == "v":
+                        game.do_melee(heavy=False, quick=True)
+                    elif ev == "g":
+                        game.throw_grenade()
                     elif ev == "r":
                         game.start_reload()
                     elif ev == "z":
-                        game.scoped = not game.scoped
-                        game.set_toast(f"[Z] Optical Zoom Scope: {'2.4x ON' if game.scoped else 'OFF'}", 1.5)
+                        if game.wpn_idx == 4:
+                            game.do_melee(heavy=True)
+                        else:
+                            game.scoped = not game.scoped
+                            game.set_toast(f"[Z] Optical Zoom Scope: {'2.4x ON' if game.scoped else 'OFF'}", 1.5)
                     elif ev == "m":
                         mode_idx = (mode_idx + 1) % len(RENDER_MODES)
                         sys.stdout.write("\x1b[2J")
@@ -3205,9 +3805,9 @@ def main() -> None:
                     elif ev == "o":
                         if launch_dedicated_conhost_hd():
                             game.set_toast("[O] Launched dedicated Ultra-HD cmd.exe window!", 3.0)
-                    elif ev == "g":
+                    elif ev == "b":
                         show_minimap = not show_minimap
-                        game.set_toast(f"[G] Tactical Radar: {'ON' if show_minimap else 'OFF'}", 1.6)
+                        game.set_toast(f"[B] Tactical Radar: {'ON' if show_minimap else 'OFF'}", 1.6)
                     elif ev == "n":
                         game.restart()
 
@@ -3246,8 +3846,13 @@ def main() -> None:
                         turn_pit = imp["pit"] * 1.8
 
                     if rmb_click:
-                        game.scoped = not game.scoped
-                        game.set_toast(f"[R-Click] Optical Scope: {'2.4x ON' if game.scoped else 'OFF'}", 1.4)
+                        if game.wpn_idx == 4:
+                            game.do_melee(heavy=True)
+                        elif game.wpn_idx == 5:
+                            game.throw_grenade()
+                        else:
+                            game.scoped = not game.scoped
+                            game.set_toast(f"[R-Click] Optical Scope: {'2.4x ON' if game.scoped else 'OFF'}", 1.4)
                     if mmb_click:
                         game.start_reload()
 
@@ -3290,12 +3895,34 @@ def main() -> None:
                 cam_px, cam_py = game.px, game.py
                 cam_pz = 0.52 + 0.024 * math.sin(game.walk_phase)
                 cam_yaw, cam_pit = game.yaw, game.pitch
+                if game.shake > 0.01:
+                    cam_yaw += math.sin(now * 47.0) * 0.032 * game.shake
+                    cam_pit = max(-0.62, min(0.62, cam_pit + math.cos(now * 53.0) * 0.028 * game.shake))
 
                 vm_idle, vm_fire, vm_reloads = game.viewmodels[game.wpn_idx]
                 bob_px_x = int(math.cos(game.walk_phase * 0.5) * sub_w * 0.015)
                 bob_px_y = int(abs(math.sin(game.walk_phase)) * sub_h * 0.025 + game.recoil * sub_h * 0.08)
 
-                if game.reload_timer > 0.0:
+                if game.melee_timer > 0.0:
+                    # Active 3D Knife Slash or Heavy Forward Stab Lunge (works for [5] Knife AND [V] Quick-Melee!)
+                    _, k_slash, k_anims = game.viewmodels[4]
+                    m_prog = 1.0 - (game.melee_timer / max(0.01, game.melee_dur))
+                    arc = math.sin(m_prog * math.pi)
+                    if game.melee_heavy:
+                        vm_to_draw = k_anims[0]
+                        bob_px_x -= int(arc * sub_w * 0.08)
+                        bob_px_y -= int(arc * sub_h * 0.09)
+                    else:
+                        vm_to_draw = k_slash
+                        bob_px_x -= int(m_prog * sub_w * 0.22)
+                        bob_px_y += int((m_prog - 0.3) * sub_h * 0.08)
+                elif game.wpn_idx == 4 and game.inspect_timer > 0.0:
+                    # CS2 3D Knife Spin / Flip Inspect on [R]!
+                    _, _, k_anims = game.viewmodels[4]
+                    i_prog = max(0.0, min(0.999, 1.0 - game.inspect_timer / 1.6))
+                    spin_frames = k_anims[1:]
+                    vm_to_draw = spin_frames[min(len(spin_frames) - 1, int(i_prog * len(spin_frames)))]
+                elif game.reload_timer > 0.0:
                     wdef_r = WEAPONS_DEF[game.wpn_idx]
                     r_prog = max(0.0, min(0.999, 1.0 - game.reload_timer / max(0.01, wdef_r.reload_time)))
                     n_rf = len(vm_reloads)
@@ -3318,6 +3945,8 @@ def main() -> None:
                     vm_to_draw = vm_fire if game.muzzle_timer > 0.0 else vm_idle
 
             fov_scale = 0.28 if (game.scoped and not in_title_bg) else 0.68
+            blast_glow = 1.35 if any(ex.t < 0.22 for ex in game.explosions) else 0.0
+            dyn_light = max(1.0 if game.muzzle_timer > 0.0 else 0.0, blast_glow) if not in_title_bg else 0.0
 
             rgb = render_3d_viewport(
                 grid=game.grid,
@@ -3330,7 +3959,7 @@ def main() -> None:
                 yaw=cam_yaw,
                 pitch=cam_pit,
                 fov_scale=fov_scale,
-                muzzle_light=1.0 if (game.muzzle_timer > 0.0 and not in_title_bg) else 0.0,
+                muzzle_light=dyn_light,
                 sub_w=sub_w,
                 sub_h=sub_h,
                 x_aspect=x_aspect,
@@ -3347,6 +3976,8 @@ def main() -> None:
                 hurt_flash=0.0 if in_title_bg else game.hurt_flash,
                 bonus_flash=0.0 if in_title_bg else game.bonus_flash,
                 show_minimap=(show_minimap and ui_state == "PLAYING"),
+                barrels=game.barrels,
+                explosions=game.explosions,
             )
 
             # Dim live 3D background smoothly when Title / Pause / Settings menu is open
@@ -3376,11 +4007,12 @@ def main() -> None:
             hp_col = "\x1b[1;38;5;46m" if game.hp > 55 else ("\x1b[1;38;5;214m" if game.hp > 25 else "\x1b[1;38;5;196m")
             hp_bars = "█" * max(0, (game.hp + 9) // 10) + "░" * max(0, 10 - (game.hp + 9) // 10)
             res_txt = "INF" if wdef.infinite_reserve else f"{game.reserve[game.wpn_idx]:3d}"
-            ammo_state = (
-                "\x1b[1;38;5;214mRELOADING..."
-                if game.reload_timer > 0.0
-                else f"\x1b[1;38;5;226m{game.mags[game.wpn_idx]:2d}\x1b[38;5;245m/{res_txt}"
-            )
+            if game.wpn_idx == 4:
+                ammo_state = "\x1b[1;38;5;51mMELEE (+24% SPD)"
+            elif game.reload_timer > 0.0:
+                ammo_state = "\x1b[1;38;5;214mRELOADING..."
+            else:
+                ammo_state = f"\x1b[1;38;5;226m{game.mags[game.wpn_idx]:2d}\x1b[38;5;245m/{res_txt}"
             ml_tag = "\x1b[38;5;51m[MOUSE:LOCKED]" if inp.mouse_look else "\x1b[38;5;214m[MOUSE:FREE]"
 
             if ui_state == "TITLE":
@@ -3393,13 +4025,14 @@ def main() -> None:
                 hud1 = (
                     f" {hp_col}HP {hp_bars} {game.hp:3d}\x1b[0m \x1b[38;5;75mARM:{game.armor:3d}\x1b[0m | "
                     f"\x1b[1;38;5;220m[{game.wpn_idx + 1}] {wdef.short}\x1b[0m {ammo_state}\x1b[0m | "
-                    f"\x1b[1;38;5;208mWAVE {game.wave}\x1b[0m \x1b[38;5;196mHostiles:{alive_e:2d}\x1b[0m | "
-                    f"\x1b[38;5;118mSCORE:{game.score:5d}\x1b[0m (HS:{game.headshots}) | "
-                    f"\x1b[38;5;244m{sub_w}x{sub_h} {fps_smooth:2.0f}FPS\x1b[0m"
+                    f"\x1b[1;38;5;208mHE:{game.grenades}\x1b[0m | "
+                    f"\x1b[1;38;5;208mW{game.wave}\x1b[0m \x1b[38;5;196mFoes:{alive_e:2d}\x1b[0m | "
+                    f"\x1b[38;5;118mSCORE:{game.score:5d}\x1b[0m | "
+                    f"\x1b[38;5;244m{fps_smooth:2.0f}FPS\x1b[0m"
                 )
                 hud2 = (
-                    f"\x1b[38;5;245m [WASD]Move [Mouse]Aim [LMB]Fire [RMB]Scope [Wheel/1-4]Gun [R]Reload "
-                    f"{ml_tag}\x1b[38;5;245m [Tab]Unlock [Esc/P]Pause\x1b[0m"
+                    f"\x1b[38;5;245m [1-6]Gun/Knife/RPG [V]Melee [G]Grenade [LMB]Fire [RMB]Scope/Stab [R]Reload "
+                    f"{ml_tag}\x1b[38;5;245m [Tab]Mouse [Esc]Pause\x1b[0m"
                 )
 
             extra_overlay = ""
@@ -3410,11 +4043,12 @@ def main() -> None:
             elif game.reload_timer > 0.0:
                 menu_hitboxes = []
                 r_prog = max(0.0, min(1.0, 1.0 - game.reload_timer / max(0.01, wdef.reload_time)))
-                stg_names = (
-                    ["GRABBING SHELL", "LOADING GATE", "SHELL INSERT", "TUBE LOCKED", "PUMP RACKING"]
-                    if game.wpn_idx == 2
-                    else ["GRABBING MAG", "MAG EJECTED", "INSERTING MAG", "MAG LOCKED", "RACKING BOLT"]
-                )
+                if game.wpn_idx == 5:
+                    stg_names = ["GRABBING PG-7V", "ALIGNING WARHEAD", "SPIGOT INSERT", "SEATING ROCKET", "PRIMER LOCKED"]
+                elif game.wpn_idx == 2:
+                    stg_names = ["GRABBING SHELL", "LOADING GATE", "SHELL INSERT", "TUBE LOCKED", "PUMP RACKING"]
+                else:
+                    stg_names = ["GRABBING MAG", "MAG EJECTED", "INSERTING MAG", "MAG LOCKED", "RACKING BOLT"]
                 stg_lbl = stg_names[min(4, int(r_prog * 5))]
                 filled = int(round(r_prog * 12))
                 bar_s = "█" * filled + "░" * (12 - filled)
